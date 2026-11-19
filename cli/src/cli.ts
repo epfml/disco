@@ -16,7 +16,7 @@ import type {
   Network,
   Model,
 } from "@epfml/discojs";
-import { Disco, getAggregator, getClient } from "@epfml/discojs";
+import { Disco, getAggregator, getClient, pushTask } from "@epfml/discojs";
 
 import { saveModelToDisk } from "@epfml/discojs-node";
 import { getTaskData } from "./data.js";
@@ -218,10 +218,20 @@ async function main<D extends DataType, N extends Network>(
     ).cached() as Dataset<DataFormat.Raw[D]>;
   }
 
+  // Push the task to the server as it's not in the default ones
+  let trainingTask = task;
+  if (args.pushTask) {
+    // Replace id with test ID, so that different partitions runs don't share the same id
+    trainingTask = { ...task, id: args.testID };
+    const model = await provider.modelCard.getModel();
+    await pushTask(args.host, trainingTask as Task<D, Network>, model);
+    model.dispose();
+  }
+
   const logs = await Promise.all(
     dataSplits.map((data, i) =>
       runUser(
-        task,
+        trainingTask,
         args.host,
         data as Dataset<DataFormat.Raw[D]>,
         validationData,

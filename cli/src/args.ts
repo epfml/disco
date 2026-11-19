@@ -81,6 +81,7 @@ export interface BenchmarkArguments {
   saveLogs: boolean;
   saveModel: boolean;
   saveCheckpoints: boolean;
+  pushTask: boolean;
   host: URL;
 }
 
@@ -221,6 +222,12 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
       type: Boolean,
       description:
         "Save each client model after every completed round/aggregation",
+      defaultValue: false,
+    },
+    pushTask: {
+      type: Boolean,
+      description:
+        "Push the task and its model to the server with the test ID before training",
       defaultValue: false,
     },
     host: {
