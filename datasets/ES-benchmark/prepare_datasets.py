@@ -29,12 +29,14 @@ Writes:
         test.csv
         partitions/
           H<n>/
+            standardization.json    (pooled statistics of the clients' training rows, for the test set)
             client_<c>/
               train.csv
               val.csv
 """
 
 import csv
+import json
 import pickle
 from pathlib import Path
 import numpy as np
@@ -183,6 +185,16 @@ def covertype() -> None:
             folder = out / "partitions" / level / f"client_{c}"
             write_rows(folder / "val.csv", train[idx[:VALIDATION]])
             write_rows(folder / "train.csv", train[idx[VALIDATION:]])
+
+        # Standardization of the numerical columns pooled over all clients' training rows,
+        # in DISCO's model metadata format (population std, as DISCO), to preprocess the test set
+        numerical = train[np.concatenate([idx[VALIDATION:] for idx in clients]), :10]
+        stats = {
+            "means": dict(zip(COVERTYPE_COLUMNS[:10], numerical.mean(0).tolist())),
+            "stds": dict(zip(COVERTYPE_COLUMNS[:10], numerical.std(0).tolist())),
+        }
+        with open(out / "partitions" / level / "standardization.json", "w") as f:
+            json.dump({"tabularStandardization": stats}, f, indent=2)
         print(f"covertype {level}: lodgepole pine share per client {[round(float(train[i, -1].mean()), 2) for i in clients]}")
 
 
