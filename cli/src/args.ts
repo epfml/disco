@@ -57,7 +57,7 @@ export interface BenchmarkArguments {
    * when `validationSplit` is non-zero.
    */
   validationDatasetPath?: string;
-  /** Path to a test set CSV, evaluated by client 0 on the global model after each round */
+  /** Path to a test set CSV file, needs `saveRoundModels` to be true to evaluate the global model on it */
   testDatasetPath?: string;
   outputPath?: string;
   goldfishLoss: boolean;
@@ -83,6 +83,7 @@ export interface BenchmarkArguments {
   saveLogs: boolean;
   saveModel: boolean;
   saveCheckpoints: boolean;
+  saveRoundModels: boolean;
   pushTask: boolean;
   host: URL;
 }
@@ -172,7 +173,7 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
     testDatasetPath: {
       type: String,
       description:
-        "Path to a test set CSV, evaluated by client 0 on the global model after each round (test_log.jsonl)",
+        "Path to a test set CSV, on which the global model of each round is evaluated after training (test_log.jsonl). Needs --saveRoundModels",
       optional: true,
     },
     outputPath: {
@@ -230,6 +231,12 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
       type: Boolean,
       description:
         "Save each client model after every completed round/aggregation",
+      defaultValue: false,
+    },
+    saveRoundModels: {
+      type: Boolean,
+      description:
+        "Save the initial model, the global model after each aggregation and each client's model before aggregation in round_models/",
       defaultValue: false,
     },
     pushTask: {

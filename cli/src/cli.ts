@@ -1,5 +1,6 @@
 // speed things up TODO how to avoid the need to import it
 import "@tensorflow/tfjs-node";
+import * as tf from "@tensorflow/tfjs";
 
 import { List, Range } from "immutable";
 import fs from "node:fs/promises";
@@ -23,6 +24,7 @@ import {
   getClient,
   preprocess,
   pushTask,
+  WeightsContainer,
 } from "@epfml/discojs";
 
 import { saveModelToDisk } from "@epfml/discojs-node";
@@ -37,6 +39,37 @@ let checkpointQueue = Promise.resolve();
 
 function getOutputDir(): string {
   return args.outputPath ?? path.join(".", `${args.testID}`);
+}
+
+/** Save weights as a float32 array */
+async function saveWeights(
+  weights: WeightsContainer,
+  file: string,
+): Promise<void> {
+  const values = await Promise.all(weights.weights.map((w) => w.data()));
+  await fs.writeFile(
+    file,
+    Buffer.concat(
+      values.map((v) => new Uint8Array(v.buffer, v.byteOffset, v.byteLength)),
+    ),
+  );
+}
+
+/** Load weights saved by saveWeights */
+async function loadWeights<D extends DataType>(
+  model: Model<D>,
+  file: string,
+): Promise<WeightsContainer> {
+  const values = new Float32Array(
+    new Uint8Array(await fs.readFile(file)).buffer,
+  );
+  let offset = 0;
+  return new WeightsContainer(
+    model.weights.weights.map((w) => {
+      offset += w.size;
+      return tf.tensor(values.subarray(offset - w.size, offset), w.shape);
+    }),
+  );
 }
 
 function runGarbageCollection(label: string): void {
@@ -101,6 +134,40 @@ async function runUser<D extends DataType, N extends Network>(
 
   const dir = getOutputDir();
   await fs.mkdir(dir, { recursive: true });
+
+  // Save the models of each round in round_models/:
+  // client<i>_<r>: model of client i after the local training of round r, before aggregation
+  // global_<r>: global model after the aggregation of round r, global_init: initial model (client 0)
+  if (args.saveRoundModels) {
+    const roundModels = path.join(dir, "round_models");
+    await fs.mkdir(roundModels, { recursive: true });
+
+    let round = 0;
+    const begin = client.onRoundBeginCommunication.bind(client);
+    const end = client.onRoundEndCommunication.bind(client);
+    client.onRoundBeginCommunication = async () => {
+      if (userIndex === 0 && round === 0)
+        await saveWeights(
+          disco.trainer.model.weights,
+          path.join(roundModels, "global_init.bin"),
+        );
+      return begin();
+    };
+    client.onRoundEndCommunication = async (weights) => {
+      await saveWeights(
+        weights,
+        path.join(roundModels, `client${userIndex}_${round}.bin`),
+      );
+      const global = await end(weights); // Get the aggregated global model after the round
+      if (userIndex === 0)
+        await saveWeights(
+          global,
+          path.join(roundModels, `global_${round}.bin`),
+        );
+      round++;
+      return global;
+    };
+  }
   const streamPath = path.join(dir, `client${userIndex}_local_log.jsonl`);
 
   const finalLog: SummaryLogs[] = [];
@@ -115,10 +182,6 @@ async function runUser<D extends DataType, N extends Network>(
     debug(`Starting training for client ${userIndex}`);
     const trainStart = Date.now();
     let lastCheckpointRound: number | undefined = undefined;
-
-    // Only the client 0 does the test set evaluation, to avoid redundant computations
-    const testPath = userIndex === 0 ? args.testDatasetPath : undefined;
-    let testSet: Dataset<List<DataFormat.ModelEncoded[D]>> | undefined;
 
     for await (const log of disco.trainSummary(data, validationData)) {
       finalLog.push(log);
@@ -137,42 +200,6 @@ async function runUser<D extends DataType, N extends Network>(
           `client ${userIndex} round ${log.round} checkpoint`,
         );
         lastCheckpointRound = log.round;
-      }
-
-      // Run the evaluation on the test set for client 0, after each aggregation
-      if (testPath !== undefined && log.epoch === 0) {
-        const model = disco.trainer.model;
-
-        // Preprocess only once. Tabular data is standardized with the statistics made from
-        // all clients' training rows in a standardization.json file.
-        // For other type, it uses the model's metadata (statistics of client 0's training rows)
-        if (testSet === undefined) {
-          const statsPath = path.join(
-            args.datasetPath ?? "",
-            "standardization.json",
-          );
-          const metadata = existsSync(statsPath)
-            ? (JSON.parse(
-                await fs.readFile(statsPath, "utf8"),
-              ) as ModelMetadata)
-            : model.metadata;
-          const raw = loadCSVData(task.dataType, testPath) as Dataset<
-            DataFormat.Raw[D]
-          >;
-          const batches = [];
-          for await (const batch of preprocess(task, raw, metadata).batch(
-            task.trainingInformation.batchSize,
-          ))
-            batches.push(batch);
-          testSet = new Dataset(batches);
-        }
-
-        const { loss, accuracy } = await model.evaluate(testSet);
-        await fs.writeFile(
-          path.join(dir, "test_log.jsonl"),
-          JSON.stringify({ round: log.round, loss, accuracy }) + "\n",
-          { flag: log.round === 0 ? "w" : "a" },
-        );
       }
     }
     debug(`Training took ${Date.now() - trainStart}ms for client ${userIndex}`);
@@ -299,6 +326,44 @@ async function main<D extends DataType, N extends Network>(
       ),
     ),
   );
+
+  // Evaluate the global model of each round on the test set, from the round models
+  if (args.testDatasetPath !== undefined) {
+    // Tabular data is standardized with the statistics from all clients'
+    // training data (standardization.json)
+    const statsPath = path.join(args.datasetPath ?? "", "standardization.json");
+    const metadata = existsSync(statsPath)
+      ? (JSON.parse(await fs.readFile(statsPath, "utf8")) as ModelMetadata)
+      : undefined;
+    const raw = loadCSVData(task.dataType, args.testDatasetPath) as Dataset<
+      DataFormat.Raw[D]
+    >;
+    const batches = [];
+    for await (const batch of preprocess(task, raw, metadata).batch(
+      task.trainingInformation.batchSize,
+    ))
+      batches.push(batch);
+    const testSet = new Dataset(batches);
+
+    const model = await provider.modelCard.getModel();
+    const { epochs, roundDuration } = task.trainingInformation;
+    const lines = [];
+    for (const round of Range(0, epochs / roundDuration)) {
+      const weights = await loadWeights(
+        model,
+        path.join(getOutputDir(), "round_models", `global_${round}.bin`),
+      );
+      model.weights = weights;
+      weights.dispose();
+      const { loss, accuracy } = await model.evaluate(testSet);
+      lines.push(JSON.stringify({ round, loss, accuracy }) + "\n");
+    }
+    await fs.writeFile(
+      path.join(getOutputDir(), "test_log.jsonl"),
+      lines.join(""),
+    );
+    model.dispose();
+  }
 
   if (args.saveLogs) {
     const dir = path.join(getOutputDir(), `${task.id}`);
