@@ -22,3 +22,7 @@ hellaswag*
 
 # Tiny Shakespeare
 /shakespeare/
+
+# ES benchmark datasets
+ES-benchmark/raw/
+ES-benchmark/*/
