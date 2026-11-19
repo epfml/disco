@@ -57,6 +57,8 @@ export interface BenchmarkArguments {
    * when `validationSplit` is non-zero.
    */
   validationDatasetPath?: string;
+  /** Path to a test set CSV, evaluated by client 0 on the global model after each round */
+  testDatasetPath?: string;
   outputPath?: string;
   goldfishLoss: boolean;
   goldfishK: number;
@@ -165,6 +167,12 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
       alias: "V",
       description:
         "Path to a separate validation dataset shared by all clients. Takes precedence over --validationSplit.",
+      optional: true,
+    },
+    testDatasetPath: {
+      type: String,
+      description:
+        "Path to a test set CSV, evaluated by client 0 on the global model after each round (test_log.jsonl)",
       optional: true,
     },
     outputPath: {

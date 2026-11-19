@@ -7,7 +7,6 @@ import { createWriteStream, existsSync } from "node:fs";
 import path from "node:path";
 import createDebug from "debug";
 import type {
-  Dataset,
   DataFormat,
   DataType,
   SummaryLogs,
@@ -15,8 +14,16 @@ import type {
   TaskProvider,
   Network,
   Model,
+  ModelMetadata,
 } from "@epfml/discojs";
-import { Disco, getAggregator, getClient, pushTask } from "@epfml/discojs";
+import {
+  Dataset,
+  Disco,
+  getAggregator,
+  getClient,
+  preprocess,
+  pushTask,
+} from "@epfml/discojs";
 
 import { saveModelToDisk } from "@epfml/discojs-node";
 import { getTaskData, loadCSVData } from "./data.js";
@@ -109,6 +116,10 @@ async function runUser<D extends DataType, N extends Network>(
     const trainStart = Date.now();
     let lastCheckpointRound: number | undefined = undefined;
 
+    // Only the client 0 does the test set evaluation, to avoid redundant computations
+    const testPath = userIndex === 0 ? args.testDatasetPath : undefined;
+    let testSet: Dataset<List<DataFormat.ModelEncoded[D]>> | undefined;
+
     for await (const log of disco.trainSummary(data, validationData)) {
       finalLog.push(log);
 
@@ -126,6 +137,42 @@ async function runUser<D extends DataType, N extends Network>(
           `client ${userIndex} round ${log.round} checkpoint`,
         );
         lastCheckpointRound = log.round;
+      }
+
+      // Run the evaluation on the test set for client 0, after each aggregation
+      if (testPath !== undefined && log.epoch === 0) {
+        const model = disco.trainer.model;
+
+        // Preprocess only once. Tabular data is standardized with the statistics made from
+        // all clients' training rows in a standardization.json file.
+        // For other type, it uses the model's metadata (statistics of client 0's training rows)
+        if (testSet === undefined) {
+          const statsPath = path.join(
+            args.datasetPath ?? "",
+            "standardization.json",
+          );
+          const metadata = existsSync(statsPath)
+            ? (JSON.parse(
+                await fs.readFile(statsPath, "utf8"),
+              ) as ModelMetadata)
+            : model.metadata;
+          const raw = loadCSVData(task.dataType, testPath) as Dataset<
+            DataFormat.Raw[D]
+          >;
+          const batches = [];
+          for await (const batch of preprocess(task, raw, metadata).batch(
+            task.trainingInformation.batchSize,
+          ))
+            batches.push(batch);
+          testSet = new Dataset(batches);
+        }
+
+        const { loss, accuracy } = await model.evaluate(testSet);
+        await fs.writeFile(
+          path.join(dir, "test_log.jsonl"),
+          JSON.stringify({ round: log.round, loss, accuracy }) + "\n",
+          { flag: log.round === 0 ? "w" : "a" },
+        );
       }
     }
     debug(`Training took ${Date.now() - trainStart}ms for client ${userIndex}`);
