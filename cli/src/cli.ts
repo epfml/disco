@@ -3,7 +3,7 @@ import "@tensorflow/tfjs-node";
 
 import { List, Range } from "immutable";
 import fs from "node:fs/promises";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, existsSync } from "node:fs";
 import path from "node:path";
 import createDebug from "debug";
 import type {
@@ -19,7 +19,7 @@ import type {
 import { Disco, getAggregator, getClient, pushTask } from "@epfml/discojs";
 
 import { saveModelToDisk } from "@epfml/discojs-node";
-import { getTaskData } from "./data.js";
+import { getTaskData, loadCSVData } from "./data.js";
 import { args } from "./args.js";
 import { makeUserLogFile } from "./user_log.js";
 import type { UserLogFile } from "./user_log.js";
@@ -198,9 +198,17 @@ async function main<D extends DataType, N extends Network>(
   );
   console.log({ args });
 
+  // With partitioned data, client i trains on client_<i>/train.csv
+  // and validates on client_<i>/val.csv of the dataset path
+  const clientCSV = (i: number, split: "train" | "val") =>
+    path.join(args.datasetPath ?? "", `client_${i}`, `${split}.csv`); // true if the split exists under the dataset path for client i
+  const partitioned = existsSync(clientCSV(0, "train"));
+
   const dataSplits = await Promise.all(
     Range(0, numberOfUsers).map(async (i) =>
-      getTaskData(task.id, i, numberOfUsers, args.datasetPath),
+      partitioned
+        ? loadCSVData(task.dataType, clientCSV(i, "train"))
+        : getTaskData(task.id, i, numberOfUsers, args.datasetPath),
     ),
   );
 
@@ -234,7 +242,11 @@ async function main<D extends DataType, N extends Network>(
         trainingTask,
         args.host,
         data as Dataset<DataFormat.Raw[D]>,
-        validationData,
+        partitioned
+          ? (loadCSVData(task.dataType, clientCSV(i, "val")) as Dataset<
+              DataFormat.Raw[D]
+            >)
+          : validationData,
         i,
         numberOfUsers,
       ),

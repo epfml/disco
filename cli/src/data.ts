@@ -122,6 +122,24 @@ function loadData(
     });
 }
 
+/**
+ * Load a CSV file for both tabular rows, or for images with a `filename` column
+ * (relative path) and a `label` column
+ */
+export function loadCSVData<D extends DataType>(
+  dataType: D,
+  csvPath: string,
+): Dataset<DataFormat.Raw[D]> {
+  const rows = loadCSV(csvPath);
+  if (dataType === "tabular") return rows as Dataset<DataFormat.Raw[D]>;
+
+  const folder = path.dirname(csvPath);
+  return rows.map(async (row) => [
+    await loadImage(path.join(folder, `${extractColumn(row, "filename")}.png`)),
+    extractColumn(row, "label"),
+  ]) as Dataset<DataFormat.Raw[D]>;
+}
+
 export async function getTaskData<D extends DataType>(
   taskID: Task.ID,
   userIdx: number,
