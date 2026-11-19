@@ -1,0 +1,59 @@
+{
+  "name": "ES benchmark grid: CIFAR-10 + LeNet-5 (lr 0.03) and Covertype + MLP (lr 0.3), H0, H1 and H2, 1,000 samples per client, seed 0, learning rates from es_lr_r50",
+  "defaults": {
+    "numberOfUsers": 10,
+    "epochs": 100,
+    "roundDuration": 2,
+    "batchSize": 32,
+    "validationSplit": 0,
+    "validationMode": "both",
+    "seed": 0,
+    "pushTask": true,
+    "saveLogs": true,
+    "saveRoundModels": true
+  },
+  "experiments": [
+    {
+      "testID": "cifar10_lenet5_H0_grid",
+      "task": "cifar10_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/H0",
+      "testDatasetPath": "../datasets/ES-benchmark/cifar10/test/labels.csv",
+      "learningRate": 0.03
+    },
+    {
+      "testID": "cifar10_lenet5_H1_grid",
+      "task": "cifar10_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/H1",
+      "testDatasetPath": "../datasets/ES-benchmark/cifar10/test/labels.csv",
+      "learningRate": 0.03
+    },
+    {
+      "testID": "cifar10_lenet5_H2_grid",
+      "task": "cifar10_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/H2",
+      "testDatasetPath": "../datasets/ES-benchmark/cifar10/test/labels.csv",
+      "learningRate": 0.03
+    },
+    {
+      "testID": "covertype_mlp_H0_grid",
+      "task": "covertype_mlp",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/H0",
+      "testDatasetPath": "../datasets/ES-benchmark/covertype/test.csv",
+      "learningRate": 0.3
+    },
+    {
+      "testID": "covertype_mlp_H1_grid",
+      "task": "covertype_mlp",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/H1",
+      "testDatasetPath": "../datasets/ES-benchmark/covertype/test.csv",
+      "learningRate": 0.3
+    },
+    {
+      "testID": "covertype_mlp_H2_grid",
+      "task": "covertype_mlp",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/H2",
+      "testDatasetPath": "../datasets/ES-benchmark/covertype/test.csv",
+      "learningRate": 0.3
+    }
+  ]
+}

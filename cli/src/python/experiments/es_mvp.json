@@ -1,0 +1,45 @@
+{
+  "name": "ES benchmark MVP: CIFAR-10 + LeNet-5 and Covertype + MLP, H0 and H2, 1,000 samples per client, seed 0",
+  "defaults": {
+    "numberOfUsers": 10,
+    "epochs": 100,
+    "roundDuration": 2,
+    "batchSize": 32,
+    "validationSplit": 0,
+    "validationMode": "both",
+    "seed": 0,
+    "pushTask": true,
+    "saveLogs": true,
+    "saveRoundModels": true
+  },
+  "experiments": [
+    {
+      "testID": "cifar10_lenet5_H0",
+      "task": "cifar10_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/H0",
+      "testDatasetPath": "../datasets/ES-benchmark/cifar10/test/labels.csv",
+      "learningRate": 0.05
+    },
+    {
+      "testID": "cifar10_lenet5_H2",
+      "task": "cifar10_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/H2",
+      "testDatasetPath": "../datasets/ES-benchmark/cifar10/test/labels.csv",
+      "learningRate": 0.05
+    },
+    {
+      "testID": "covertype_mlp_H0",
+      "task": "covertype_mlp",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/H0",
+      "testDatasetPath": "../datasets/ES-benchmark/covertype/test.csv",
+      "learningRate": 0.1
+    },
+    {
+      "testID": "covertype_mlp_H2",
+      "task": "covertype_mlp",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/H2",
+      "testDatasetPath": "../datasets/ES-benchmark/covertype/test.csv",
+      "learningRate": 0.1
+    }
+  ]
+}

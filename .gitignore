@@ -20,5 +20,9 @@
 .vscode/
 *.DS_Store
 
-# python venv
+# python env and cache
 .venv/
+__pycache__/
+
+# results
+results/*
