@@ -4,7 +4,7 @@
     "epochs": 50,
     "roundDuration": 2,
     "validationSplit": 0.2,
-    "save": true,
+    "saveLogs": true,
     "host": "http://localhost:8080"
   },
   "experiments": [
