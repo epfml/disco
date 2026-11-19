@@ -4,6 +4,8 @@ import { Map, Set } from "immutable";
 import type { DataType, Network, TaskProvider } from "@epfml/discojs";
 import { defaultTasks, GPT } from "@epfml/discojs";
 
+import { experimentTasks } from "./experiment_tasks.js";
+
 type AggregationStrategy = "mean" | "byzantine" | "secure";
 
 function parseAggregator(raw: string): AggregationStrategy {
@@ -61,6 +63,7 @@ export interface BenchmarkArguments {
   goldfishH: number;
   goldfishPadTokenId?: number;
   learningRate?: number;
+  seed: number;
 
   // DP
   epsilon?: number;
@@ -193,8 +196,14 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
     },
     learningRate: {
       type: Number,
-      description: "Override learning rate for GPT text tasks",
+      description:
+        "Override learning rate for GPT and experiment tasks (default 0.01)",
       optional: true,
+    },
+    seed: {
+      type: Number,
+      description: "Seed of the model initialization for the experiment tasks",
+      defaultValue: 0,
     },
     saveLogs: {
       type: Boolean,
@@ -301,6 +310,11 @@ const supportedTasks = Map(
       defaultTasks.tinderDog,
       defaultTasks.mnist,
       defaultTasks.goldfish,
+      ...experimentTasks(
+        unsafeArgs.seed,
+        unsafeArgs.learningRate ?? 0.01,
+        unsafeArgs.numberOfUsers,
+      ),
     ).map(
       async (t) =>
         [(await t.getTask()).id, t] as [
@@ -351,14 +365,12 @@ export const args: BenchmarkArguments = {
         };
       }
 
-      if (unsafeArgs.learningRate !== undefined) {
-        if (
-          task.dataType !== "text" ||
-          task.trainingInformation.tensorBackend !== "gpt"
-        )
-          throw new Error(
-            "learningRate override is only supported for GPT text tasks",
-          );
+      // experiment tasks take the learning rate when building their model
+      if (
+        unsafeArgs.learningRate !== undefined &&
+        task.dataType === "text" &&
+        task.trainingInformation.tensorBackend === "gpt"
+      ) {
         if (
           !Number.isFinite(unsafeArgs.learningRate) ||
           unsafeArgs.learningRate <= 0
@@ -446,11 +458,7 @@ export const args: BenchmarkArguments = {
         const model = await provider.modelCard.getModel();
 
         try {
-          if (unsafeArgs.learningRate !== undefined) {
-            if (!(model instanceof GPT))
-              throw new Error(
-                "learningRate override is only supported for GPT models",
-              );
+          if (unsafeArgs.learningRate !== undefined && model instanceof GPT) {
             if (
               !Number.isFinite(unsafeArgs.learningRate) ||
               unsafeArgs.learningRate <= 0
