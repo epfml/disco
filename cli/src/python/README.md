@@ -68,6 +68,12 @@ The script produces the following plots in the same directory
 python3 visualize_logs.py <logs_directory>
 ```
 
+### `analyse_run.ipynb`
+
+Notebook analysing one run folder of the CLI: set `RUN` in its first code cell and run all cells.
+It works with every configuration of the CLI: only the client logs (`--saveLogs`) are required, and each section analyses an optional output when the run has it (validation of the local and global models for each `--validationMode`, test set with `--testDatasetPath`, client updates with `--saveRoundModels`, sample and class counts with prepared partitions), or says which flag it needs.
+Interrupted runs are read from the logs streamed during the training. The loading is in `runs.py`.
+
 ### `experiment/` Directory
 
 This directory contains JSON files defining experiment configurations
