@@ -103,6 +103,8 @@ Done when: users can create a custom task from the catalogue, with or without in
 
 Remove TF.js and its Node.js binding from every package, delete the TF.js model code and its serialization format, and update the documentation that refers to TF.js (memory management, task creation, tooling).
 
+Drop existing stored TF.js models and checkpoints.
+
 Done when: no package depends on TF.js.
 
 ## Cross-cutting concerns
@@ -112,8 +114,43 @@ Done when: no package depends on TF.js.
 - **Node.js.** The server and CLI can either run the same WebAssembly build or a native build that uses the machine's GPU. Both must produce models that the browser can read.
 - **Numerical parity.** Default initializations, numerical constants and activation approximations differ slightly between frameworks. Porting a model includes setting them explicitly and comparing training curves against TF.js with fixed seeds.
 - **Bundle size.** During the transition the webapp ships both libraries. Burn is loaded only when a Burn task starts.
-- **Tooling and contributors.** Contributors need a Rust toolchain, CI builds take longer, and the contributing guide and developer setup must explain the new package.
+- **Tooling and contributors.** See [Development process](#development-process).
 - **Framework stability.** Burn is still before version 1.0 and makes breaking changes between releases. Upgrades are pinned, done deliberately, and tested against stored models.
+
+## Development process
+
+DISCO becomes a two-language repository. The TypeScript workflow for networking, tasks and the webapp stays the same, but the model layer gets its own toolchain, checks and tests.
+
+### Setup and the edit-run loop
+
+- Contributors install a Rust toolchain and the WebAssembly tooling next to Node and pnpm. The toolchain version is pinned in the repository so everyone builds with the same compiler. The developer setup and FAQ explain it.
+- Changes on the Rust side need a WebAssembly rebuild, which is slower than recompiling TypeScript. The Rust package becomes one more link in the build chain, before `discojs`.
+- Most contributors (networking, UI, tasks, datasets) never touch Rust and only consume the built package. Only work on models pays the extra cost.
+
+### Conventions and static analysis
+
+- The checks run before finishing a change (linting, formatting, unused-code detection) get Rust equivalents, run locally and in CI.
+- The rule that `discojs` stays platform-independent also applies to Rust: the same code builds for the browser and for Node.js.
+- The rule to dispose TF.js tensors, and the matching memory-management documentation, disappear with TF.js.
+
+### Testing
+
+- Model math is tested natively in Rust, without a browser. TypeScript tests keep covering everything else, plus the boundary between TypeScript and the WebAssembly module.
+- **Some failures only happen on WebGPU in a real browser. The end-to-end training suites (local, federated, decentralized) become the safety net for the model layer and run with Burn tasks.**
+- **CI machines have no GPU, so CI covers the CPU path. The WebGPU path is tested manually, at least for every Burn upgrade.**
+- During the transition, each ported task is compared against its TF.js version. These comparisons are removed with TF.js.
+
+### Continuous integration
+
+- The build compiles the Rust package once, caches the Rust build between runs, and shares the result with the test jobs.
+- Rust checks and tests run in parallel with the existing static analysis.
+- Burn upgrades are reviewed by hand rather than merged automatically, since Burn is still before version 1.0.
+
+### Packaging and deployment
+
+- The published `discojs` packages include a WebAssembly file. Projects depending on them need a bundler that supports WebAssembly.
+- The webapp is hosted on GitHub Pages, which cannot serve the cross-origin isolation headers needed for multithreaded CPU training. This constrains the [CPU fallback decision](#open-decisions).
+- The server image builds or includes the Rust package, which makes image builds slower. Removing the native TF.js binding lifts the current Node.js version pin and the native install workarounds.
 
 ## Risks
 
@@ -130,4 +167,3 @@ Done when: no package depends on TF.js.
 1. **Architecture catalogue.** Which architectures it contains at launch and which hyperparameters users can configure.
 2. **Node.js build.** Use the WebAssembly build everywhere, or add a native build for the server and CLI to benefit from server GPUs.
 3. **CPU fallback.** Whether to enable cross-origin isolation in deployment for multithreaded CPU training, or accept single-threaded CPU training.
-4. **Existing models.** Which stored TF.js models and checkpoints to convert, and which to retrain or drop.
