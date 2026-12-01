@@ -2,7 +2,7 @@
 This file allows to create the dataset partitions for the ES benchmark
 
 Data:
-  - Image: CIFAR-10
+  - Image: CIFAR-10 and CIFAR-100 (its 100 fine labels)
   - Tabular: Covertype with the binary label
 
 Partitions:
@@ -12,11 +12,15 @@ Partitions:
 
 Needs:
   - Raw CIFAR-10 data in datasets/ES-benchmark/raw/cifar10, downloadable from https://cave.cs.toronto.edu/kriz/cifar-10-python.tar.gz
+  - Raw CIFAR-100 data in datasets/ES-benchmark/raw/cifar100, downloadable from https://www.cs.toronto.edu/~kriz/cifar-100-python.tar.gz
+    (the files of the archive's cifar-100-python/ folder: meta, train, test)
+
+Usage: python prepare_datasets.py [cifar10] [cifar100] [covertype]   (all of them by default)
   - Raw Covertype data in datasets/ES-benchmark/raw/covertype, downloadable from https://www.kaggle.com/datasets/aashish31476/covertype-dataset/download?datasetVersionNumber=2
 
 Writes:
     datasets/ES-benchmark/
-      cifar10/
+      cifar10/, cifar100/
         test/                        <i>.png and labels.csv (filename,label)
         train/                       <i>.png and labels.csv (filename,label)
         partitions/
@@ -38,6 +42,7 @@ Writes:
 import csv
 import json
 import pickle
+import sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -52,6 +57,7 @@ LEVELS = (("H0", False), ("H1", 0.5), ("H2", 0.1))  # (name, alpha for the label
 SEED = 0  # For reproducibility: we shuffle the samples before splitting them into clients
 
 CIFAR10_URL = "https://cave.cs.toronto.edu/kriz/cifar-10-python.tar.gz"
+CIFAR100_URL = "https://www.cs.toronto.edu/~kriz/cifar-100-python.tar.gz"
 COVERTYPE_URL = "https://www.kaggle.com/datasets/aashish31476/covertype-dataset/download?datasetVersionNumber=2"
 
 COVERTYPE_COLUMNS = [
@@ -131,21 +137,30 @@ def unpickle(path: Path) -> dict:
         return pickle.load(f, encoding="latin1")
 
 
-def cifar10() -> None:
-    raw = raw_folder("cifar10", CIFAR10_URL)
-    names = unpickle(raw / "batches.meta")["label_names"]
-    batches = [unpickle(raw / f"data_batch_{i}") for i in range(1, 6)]
-    test = unpickle(raw / "test_batch")
+# Layout of the raw CIFAR archives: download url, metadata file and its key for the label names,
+# training files, test file, key of the labels in the training and test files
+CIFAR = {
+    "cifar10": (CIFAR10_URL, "batches.meta", "label_names", [f"data_batch_{i}" for i in range(1, 6)], "test_batch", "labels"),
+    "cifar100": (CIFAR100_URL, "meta", "fine_label_names", ["train"], "test", "fine_labels"),
+}
 
-    # Helper to convert rows of CIFAR-10 data to images
+
+def cifar(name: str) -> None:
+    url, meta, names_key, train_files, test_file, labels_key = CIFAR[name]
+    raw = raw_folder(name, url)
+    names = unpickle(raw / meta)[names_key]
+    batches = [unpickle(raw / f) for f in train_files]
+    test = unpickle(raw / test_file)
+
+    # Helper to convert rows of CIFAR data to images
     def images(rows):
         return np.asarray(rows, dtype=np.uint8).reshape(-1, 3, 32, 32).transpose(0, 2, 3, 1)
 
     x = images(np.concatenate([b["data"] for b in batches]))
-    y = np.concatenate([b["labels"] for b in batches])
-    out = FOLDER / "cifar10"
+    y = np.concatenate([b[labels_key] for b in batches])
+    out = FOLDER / name
     write_images(out / "train", x, y, names)
-    write_images(out / "test", images(test["data"]), np.asarray(test["labels"]), names)
+    write_images(out / "test", images(test["data"]), np.asarray(test[labels_key]), names)
 
     # client CSVs reference the images of train/ by their path from the client's folder
     for level, label_skew in LEVELS:
@@ -155,7 +170,7 @@ def cifar10() -> None:
             val, train = idx[:VALIDATION], idx[VALIDATION:]
             write_labels(folder / "val.csv", [f"../../../train/{i}" for i in val], y[val], names)
             write_labels(folder / "train.csv", [f"../../../train/{i}" for i in train], y[train], names)
-        print(f"cifar10 {level}: classes per client {[len(np.unique(y[i])) for i in clients]}")
+        print(f"{name} {level}: classes per client {[len(np.unique(y[i])) for i in clients]}")
 
 
 def covertype() -> None:
@@ -198,6 +213,8 @@ def covertype() -> None:
         print(f"covertype {level}: lodgepole pine share per client {[round(float(train[i, -1].mean()), 2) for i in clients]}")
 
 
+DATASETS = {"cifar10": lambda: cifar("cifar10"), "cifar100": lambda: cifar("cifar100"), "covertype": covertype}
+
 if __name__ == "__main__":
-    cifar10()
-    covertype()
+    for dataset in sys.argv[1:] or DATASETS:
+        DATASETS[dataset]()
