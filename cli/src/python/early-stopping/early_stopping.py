@@ -13,7 +13,11 @@ VALIDATION_RULES = {  # name: (signal, minimize)
     "val accuracy": ("val_accuracy", False),
     "val accuracy smoothed": ("val_accuracy_smoothed", False),
 }
-RULES = [*VALIDATION_RULES, "FLrce"]
+THRESHOLD_RULES = {  # name: signal, stops when it reaches the threshold
+    "FLrce": "conflict_rate",
+    "FLrce smoothed": "conflict_rate_smoothed",
+}
+RULES = [*VALIDATION_RULES, *THRESHOLD_RULES]
 
 
 def missing(run) -> str | None:
@@ -29,26 +33,27 @@ def missing(run) -> str | None:
 
 def signals(run, alpha: float) -> pd.DataFrame:
     """One row per round: test loss and accuracy, validation loss and accuracy (raw, and smoothed
-    with weight alpha on the new value) and conflict rate"""
-    df = run.test.add_prefix("test_").join(validation(run).add_prefix("val_"))
+    with weight alpha on the new value), training loss and accuracy, and conflict rate (raw and smoothed)"""
+    df = run.test.add_prefix("test_").join(validation(run).add_prefix("val_")).join(training(run).add_prefix("train_"))
     for metric in ("loss", "accuracy"):
         df[f"val_{metric}_smoothed"] = df[f"val_{metric}"].ewm(alpha=alpha, adjust=False).mean()
     df["conflict_rate"] = conflict_rate(cosines(run))
+    df["conflict_rate_smoothed"] = df["conflict_rate"].ewm(alpha=alpha, adjust=False).mean()
     return df
 
 
 def stops(signals: pd.DataFrame, patience: int, min_delta: float, threshold: float) -> dict:
     """Stop round of each rule, None if it never fires"""
     result = {name: patience_stop(signals[s], patience, min_delta, minimize) for name, (s, minimize) in VALIDATION_RULES.items()}
-    result["FLrce"] = threshold_stop(signals["conflict_rate"], threshold)
+    result |= {name: threshold_stop(signals[s], threshold) for name, s in THRESHOLD_RULES.items()}
     return result
 
 
 def sweep(signals: pd.DataFrame, patiences, thresholds, min_delta: float) -> pd.DataFrame:
     """Stop round and test accuracy of the kept model for every setting:
-    each patience for the validation rules, each threshold for FLrce. A rule that never fires stops at the last round"""
+    each patience for the validation rules, each threshold for the FLrce rules. A rule that never fires stops at the last round"""
     rows = [(name, p, patience_stop(signals[s], p, min_delta, minimize)) for name, (s, minimize) in VALIDATION_RULES.items() for p in patiences]
-    rows += [("FLrce", t, threshold_stop(signals["conflict_rate"], t)) for t in thresholds]
+    rows += [(name, t, threshold_stop(signals[s], t)) for name, s in THRESHOLD_RULES.items() for t in thresholds]
     df = pd.DataFrame(rows, columns=["rule", "setting", "stop_round"])
     df["stop_round"] = df["stop_round"].fillna(signals.index[-1]).astype(int)
     df["test_accuracy"] = signals["test_accuracy"].loc[df["stop_round"]].to_numpy()
@@ -64,6 +69,18 @@ def validation(run) -> pd.DataFrame:
     for metric in ("loss", "accuracy"):
         values = per_client[f"postAggregationValidation{metric.title()}"].unstack()  # rounds x clients
         columns[metric] = (values * n_val).sum(axis=1) / (values.notna() * n_val).sum(axis=1)
+    return pd.DataFrame(columns)
+
+
+def training(run) -> pd.DataFrame:
+    """Loss and accuracy of the clients' local models on their training sets, at the last epoch of each round,
+    averaged over the clients and weighted by the number of samples. Unlike test and validation, it is not the global model"""
+    per_client = run.logs.groupby(["round", "user_index"]).last()  # last epoch of the round
+    n_train = run.sizes["n_train"] if run.sizes is not None else 1
+    columns = {}
+    for metric in ("loss", "accuracy"):
+        values = per_client[f"training{metric.title()}"].unstack()  # rounds x clients
+        columns[metric] = (values * n_train).sum(axis=1) / (values.notna() * n_train).sum(axis=1)
     return pd.DataFrame(columns)
 
 
