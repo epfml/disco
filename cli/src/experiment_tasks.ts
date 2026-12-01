@@ -218,11 +218,49 @@ const MODELS: Record<Dataset["dataType"], Record<string, HiddenLayers>> = {
         kernelInitializer: init(),
       }),
     ],
+    // CNN of FedDyn, the same on CIFAR-10 and CIFAR-100: two 5x5 convolutions of
+    // 64 filters, then dense 384 and 192, 798k parameters on CIFAR-10, 815k on CIFAR-100
+    cnn: (init) => [
+      tf.layers.conv2d({
+        filters: 64,
+        kernelSize: 5,
+        activation: "relu",
+        kernelInitializer: init(),
+      }),
+      tf.layers.maxPooling2d({ poolSize: 2 }),
+      tf.layers.conv2d({
+        filters: 64,
+        kernelSize: 5,
+        activation: "relu",
+        kernelInitializer: init(),
+      }),
+      tf.layers.maxPooling2d({ poolSize: 2 }),
+      tf.layers.flatten(),
+      tf.layers.dense({
+        units: 384,
+        activation: "relu",
+        kernelInitializer: init(),
+      }),
+      tf.layers.dense({
+        units: 192,
+        activation: "relu",
+        kernelInitializer: init(),
+      }),
+    ],
   },
   tabular: {
     // MLP 32-16-8 of NIID-Bench, 2.4k parameters on Covertype
     mlp: (init) =>
       [32, 16, 8].map((units) =>
+        tf.layers.dense({
+          units,
+          activation: "relu",
+          kernelInitializer: init(),
+        }),
+      ),
+    // MLP 512-512-512, 554k parameters on Covertype
+    mlp512: (init) =>
+      [512, 512, 512].map((units) =>
         tf.layers.dense({
           units,
           activation: "relu",
