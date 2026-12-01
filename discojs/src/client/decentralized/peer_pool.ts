@@ -38,7 +38,7 @@ async function createStaggered<T>(
 }
 
 // Maximum time in ms to wait for pending messages to be delivered and acknowledged during shutdown
-const SHUTDOWN_GRACE_PERIOD = 10_000;
+export const SHUTDOWN_GRACE_PERIOD = 10_000;
 
 export class PeerPool {
   private peers = Map<NodeID, PeerConnection>();
