@@ -128,7 +128,7 @@ async function runUser<D extends DataType, N extends Network>(
   const client = getClient(trainingScheme, url, task, aggregator);
   const disco = new Disco(task, client, {
     scheme: trainingScheme,
-    preprocessOnce: false,
+    preprocessOnce: true,
     debugLabel: `client${userIndex}`,
   });
 
