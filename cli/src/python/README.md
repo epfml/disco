@@ -85,6 +85,13 @@ The run needs `--validationMode both`, `--testDatasetPath` and `--saveRoundModel
 Notebook replaying the same rules on every run of an experiment folder (set `EXPERIMENT`), one row per run: where each rule stops against the test accuracy of each run, and which patience or conflict threshold works for every run.
 Runs without the outputs above are skipped.
 
+### `early-stopping/pick_lr.py`
+
+Picks the learning rate of each task from a learning-rate sweep: `python pick_lr.py [experiment]` (default `es_lr_r50`).
+A run scores the best smoothed validation accuracy of the global model over the rounds (the test set is never used).
+Learning rates within `--tolerance` (default 1 point) of the best are tied and the smallest is picked; a pick at the edge of the grid is flagged.
+`--out picked.json` writes the picked learning rate of each task.
+
 ### `experiment/` Directory
 
 This directory contains JSON files defining experiment configurations
