@@ -74,6 +74,17 @@ Notebook analysing one run folder of the CLI: set `RUN` in its first code cell a
 It works with every configuration of the CLI: only the client logs (`--saveLogs`) are required, and each section analyses an optional output when the run has it (validation of the local and global models for each `--validationMode`, test set with `--testDatasetPath`, client updates with `--saveRoundModels`, sample and class counts with prepared partitions), or says which flag it needs.
 Interrupted runs are read from the logs streamed during the training. The loading is in `runs.py`.
 
+### `early-stopping/analyse_es.ipynb`
+
+Notebook replaying early-stopping rules on one run trained for all its rounds: validation-based patience (loss and accuracy of the global model, raw or smoothed) and FLrce (share of client pairs whose updates conflict).
+It shows where each rule stops against the test accuracy, and how the stop depends on the patience and on the conflict threshold.
+The run needs `--validationMode both`, `--testDatasetPath` and `--saveRoundModels`. The rules are in `early-stopping/early_stopping.py`.
+
+### `early-stopping/analyse_es_experiment.ipynb`
+
+Notebook replaying the same rules on every run of an experiment folder (set `EXPERIMENT`), one row per run: where each rule stops against the test accuracy of each run, and which patience or conflict threshold works for every run.
+Runs without the outputs above are skipped.
+
 ### `experiment/` Directory
 
 This directory contains JSON files defining experiment configurations
