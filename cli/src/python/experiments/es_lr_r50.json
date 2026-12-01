@@ -1,5 +1,5 @@
 {
-  "name": "Learning rate sweep for the ES benchmark: every dataset and model (CIFAR-10 and CIFAR-100 with LeNet-5 and the FedDyn CNN, Covertype with the MLPs 32-16-8 and 512-512-512) with learning rates 0.01, 0.03, 0.1, 0.3 and 1, H0 only, 50 rounds of 2 epochs, chosen on the clients' validation sets",
+  "name": "Learning rate sweep for the ES benchmark: every dataset and model (CIFAR-10 and CIFAR-100 with LeNet-5 and the FedDyn CNN, Covertype with the MLPs 32-16-8 and 512-512-512) with learning rates 0.01, 0.03, 0.1, 0.3 and 1, plus 3 and 10 for the MLP 512-512-512 (best at 1), H0 only, 50 rounds of 2 epochs, chosen on the clients' validation sets",
   "defaults": {
     "numberOfUsers": 10,
     "epochs": 100,
@@ -191,6 +191,18 @@
       "task": "covertype_mlp512",
       "datasetPath": "../datasets/ES-benchmark/covertype/partitions/H0",
       "learningRate": 1.0
+    },
+    {
+      "testID": "covertype_mlp512_H0_lr3e0_r50",
+      "task": "covertype_mlp512",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/H0",
+      "learningRate": 3.0
+    },
+    {
+      "testID": "covertype_mlp512_H0_lr1e1_r50",
+      "task": "covertype_mlp512",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/H0",
+      "learningRate": 10.0
     }
   ]
 }
