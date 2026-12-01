@@ -18,6 +18,8 @@ The latest version is always running on the following link, for web and mobile:
 
 :magic_wand: **DEVELOPERS:** DISCO is written fully in JavaScript/TypeScript. Have a look at our [developer guide](DEV.md).
 
+**EPFL students:** If you're looking for a semester project, feel free to look at issues tagged with [`student-project`](https://github.com/epfml/disco/issues?q=is%3Aissue+state%3Aopen+label%3Astudent-project). And for cyber-security MSc students you can also look at issues tagged with [`scope-cybersecurity`](https://github.com/epfml/disco/issues?q=is%3Aissue+state%3Aopen+label%3Ascope-cybersecurity). New project ideas are also welcome!
+
 ---
 
 :question: **WHY DISCO?**
