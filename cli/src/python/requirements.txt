@@ -4,3 +4,4 @@ matplotlib===3.10.8
 plotly===7.1.0
 nbformat===5.11.1
 ipykernel===7.4.0
+jinja2===3.1.6  # pandas DataFrame.style, the formatted tables of the notebooks
