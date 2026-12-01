@@ -33,4 +33,4 @@ done
 echo "server ready"
 
 cd $PYTHON_DIR
-python3 run_experiments.py $SUITE --jobs $JOBS
+python3 -u run_experiments.py $SUITE --jobs $JOBS  # -u: print progress to the job logs as it happens
