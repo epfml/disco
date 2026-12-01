@@ -1,5 +1,5 @@
 # TODO freeze to 22 until tfjs#8425 is merged
-FROM node:22 AS builder
+FROM node:23 AS builder
 
 WORKDIR /disco
 
@@ -26,7 +26,7 @@ RUN pnpm -F discojs -F discojs-node run build
 COPY server/ server/
 RUN pnpm -F server run build
 
-FROM node:22-slim AS runner
+FROM node:23-slim AS runner
 
 WORKDIR /disco
 
