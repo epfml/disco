@@ -6,9 +6,14 @@ import { MType } from "#client/mtype";
 import type { NodeID } from "#client/types";
 
 import type * as messages from "#client/decentralized/messages";
-import { PeerPool } from "#client/decentralized/peer_pool";
+import { Peer } from "#client/decentralized/peer";
+import {
+  PeerPool,
+  SHUTDOWN_GRACE_PERIOD,
+} from "#client/decentralized/peer_pool";
 
-describe("peer pool", { timeout: 10_000 }, () => {
+// Exceeds SHUTDOWN_GRACE_PERIOD so slow CI runners do not time out during shutdown.
+describe("peer pool", { timeout: 2 * SHUTDOWN_GRACE_PERIOD }, () => {
   let pools: Map<NodeID, PeerPool>;
 
   beforeEach(() => {
@@ -17,7 +22,14 @@ describe("peer pool", { timeout: 10_000 }, () => {
     pools = Map(
       Range(1, count + 1)
         .map(String)
-        .map((id) => [id, new PeerPool(id)]),
+        .map((id) => [
+          id,
+          new PeerPool(
+            id,
+            (peerId, isInitiator) =>
+              new Peer(peerId, isInitiator, { iceServers: [] }),
+          ),
+        ]),
     );
   });
 
