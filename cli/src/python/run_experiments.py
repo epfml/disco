@@ -1,11 +1,13 @@
 """
 Run the experiments of a JSON suite with the CLI, in parallel up to --jobs
 
-Usage: python run_experiments.py [suite.json] [--jobs N]
+Usage: python run_experiments.py [suite.json] [--jobs N] [--retries N] [--timeout MINUTES]
 
 Each experiment is the suite's `defaults` updated with its own fields
 Paths are relative to cli/, and `outputPath` is set to ../results/<suite file name>/<testID> by default.
 
+A failed experiment is run again up to --retries times. A client that fails can leave the CLI waiting
+for it forever: --timeout kills an experiment after that many minutes, so that it counts as failed.
 Experiments whose client0_local_log.json exists (written at the end of a successful run
 with saveLogs) are skipped, so a suite can be run again to finish it if interrupted.
 """
@@ -30,24 +32,40 @@ def command(cfg: dict) -> list[str]:
             cmd.append(str(value))
     return cmd
 
-def run(cfg: dict) -> bool:
-    """Run one experiment, return whether it succeeded"""
+def run(cfg: dict, retries: int, timeout: float | None) -> bool:
+    """Run one experiment, again up to `retries` times if it fails or exceeds `timeout` minutes, return whether it succeeded"""
     output = CLI / cfg["outputPath"]
     if (output / "client0_local_log.json").exists():
         print(f"{cfg['testID']}: already done, skipped")
         return True
 
     output.mkdir(parents=True, exist_ok=True)
-    print(f"{cfg['testID']}: started")
-    with open(output / "cli.log", "w") as log:
-        code = subprocess.run(command(cfg), cwd=CLI, stdout=log, stderr=subprocess.STDOUT).returncode
-    print(f"{cfg['testID']}: {'finished' if code == 0 else f'failed with exit code {code}'}")
-    return code == 0
+    for attempt in range(retries + 1):
+        print(f"{cfg['testID']}: started" + (f" (retry {attempt}/{retries})" if attempt else ""))
+        # cli.log keeps the output of every attempt, a retry overwrites the other outputs
+        with open(output / "cli.log", "a" if attempt else "w") as log:
+            if attempt:
+                log.write(f"\n=== retry {attempt}/{retries} ===\n\n")
+                log.flush()
+            try:
+                code = subprocess.run(
+                    command(cfg), cwd=CLI, stdout=log, stderr=subprocess.STDOUT,
+                    timeout=timeout * 60 if timeout else None,
+                ).returncode
+            except subprocess.TimeoutExpired:  # the CLI is killed, e.g. stuck waiting for a failed client
+                code = f"timeout after {timeout:g} min"
+        if code == 0:
+            print(f"{cfg['testID']}: finished")
+            return True
+        print(f"{cfg['testID']}: failed ({code}), see {output / 'cli.log'}")
+    return False
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("suite", type=Path, nargs="?", default=Path(__file__).parent / "experiments" / "basic_tests.json")
     parser.add_argument("--jobs", type=int, default=1, help="number of experiments run at the same time")
+    parser.add_argument("--retries", type=int, default=2, help="times a failed experiment is run again (default 2)")
+    parser.add_argument("--timeout", type=float, help="minutes after which an experiment is killed and counted as failed (default: none)")
     args = parser.parse_args()
 
     suite = json.loads(args.suite.read_text())
@@ -61,7 +79,7 @@ def main() -> None:
 
     # run the experiments in parallel
     with ThreadPoolExecutor(args.jobs) as pool:
-        succeeded = list(pool.map(run, experiments))
+        succeeded = list(pool.map(lambda cfg: run(cfg, args.retries, args.timeout), experiments))
 
     # report failed experiments
     failed = [cfg["testID"] for cfg, ok in zip(experiments, succeeded) if not ok]
