@@ -280,11 +280,29 @@ export abstract class Client<N extends Network> extends EventEmitter<{
     }
     url.pathname += `tasks/${this.task.id}/model.json`;
 
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`fetch: HTTP status ${response.status}`);
-
-    const encoded = new Uint8Array(await response.arrayBuffer());
-    return await modelDecode(encoded);
+    // A busy client (e.g. many simulated clients in one process) can send its request on
+    // a kept-alive connection that the server has just closed, and the request fails with a
+    // network error ("other side closed"). The download is a GET: retry it on a new connection.
+    const attempts = 3;
+    for (let attempt = 1; ; attempt++) {
+      let encoded: Uint8Array;
+      try {
+        const response = await fetch(url);
+        if (!response.ok)
+          throw new Error(`fetch: HTTP status ${response.status}`);
+        encoded = new Uint8Array(await response.arrayBuffer());
+      } catch (error) {
+        // only network errors (TypeError, also for a body cut short) are retried, not HTTP errors
+        if (!(error instanceof TypeError) || attempt === attempts) throw error;
+        debug(
+          `downloading the latest model failed (attempt ${attempt}/${attempts}), retrying: %o`,
+          error,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+        continue;
+      }
+      return await modelDecode(encoded);
+    }
   }
 
   // DecentralizedClient override the method to clean up round state

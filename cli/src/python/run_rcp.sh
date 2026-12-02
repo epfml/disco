@@ -2,7 +2,7 @@
 # Run an experiment suite in a run:ai training job on the EPFL RCP cluster:
 # load Node from scratch, build the CLI, start a Disco server in the background, run the suite, stop the server
 #
-# Usage: run_rcp.sh <suite.json> [jobs]   (suite path relative to cli/src/python)
+# Usage: run_rcp.sh <suite.json> [jobs] [run_experiments.py options, e.g. --timeout 120]   (suite path relative to cli/src/python)
 #
 # Needs, once, on scratch: Node installed with nvm in $SCRATCH_HOME/.nvm, and `pnpm install` run in the repo
 # with the store in $SCRATCH_HOME/.pnpm-store (the shared /mloscratch/.pnpm-store is read-only for other users)
@@ -33,4 +33,4 @@ done
 echo "server ready"
 
 cd $PYTHON_DIR
-python3 -u run_experiments.py $SUITE --jobs $JOBS  # -u: print progress to the job logs as it happens
+python3 -u run_experiments.py $SUITE --jobs $JOBS ${@:3}  # -u: print progress to the job logs as it happens
