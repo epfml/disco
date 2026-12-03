@@ -12,15 +12,14 @@ import type {
   DataType,
   SummaryLogs,
   Task,
-  TaskProvider,
   Network,
   Model,
 } from "@epfml/discojs";
 import { Disco, getAggregator, getClient } from "@epfml/discojs";
 
 import { saveModelToDisk } from "@epfml/discojs-node";
-import { getTaskData } from "./data.js";
-import { args } from "./args.js";
+import { getPrivateTaskData, getTaskData } from "./data.js";
+import { args, privateTask } from "./args.js";
 import { makeUserLogFile } from "./user_log.js";
 import type { UserLogFile } from "./user_log.js";
 
@@ -85,7 +84,13 @@ async function runUser<D extends DataType, N extends Network>(
   debug(`Starting runUser for client ${userIndex}`);
   const trainingScheme = task.trainingInformation.scheme as N;
   const aggregator = getAggregator(task);
-  const client = getClient(trainingScheme, url, task, aggregator, args.token);
+  const client = getClient(
+    trainingScheme,
+    url,
+    task,
+    aggregator,
+    privateTask?.token,
+  );
   const disco = new Disco(task, client, {
     scheme: trainingScheme,
     preprocessOnce: false,
@@ -187,8 +192,34 @@ async function runUser<D extends DataType, N extends Network>(
   }
 }
 
+/**
+ * Dataset of a user, read by the predefined task's loader, or as the private
+ * task's data type requires
+ */
+async function loadData(
+  task: Task<DataType, Network>,
+  userIdx: number,
+  totalClient: number,
+  datasetPath: string | undefined,
+  isValidation = false,
+): Promise<Dataset<DataFormat.Raw[DataType]>> {
+  if (args.task !== undefined)
+    return await getTaskData(
+      args.task,
+      userIdx,
+      totalClient,
+      datasetPath,
+      isValidation,
+      isValidation ? datasetPath : undefined,
+    );
+
+  if (datasetPath === undefined)
+    throw new Error("datasetPath is needed to join a private task");
+  return await getPrivateTaskData(task, userIdx, totalClient, datasetPath);
+}
+
 async function main<D extends DataType, N extends Network>(
-  provider: TaskProvider<D, N>,
+  provider: { getTask(): Promise<Task<D, N>> },
   numberOfUsers: number,
 ): Promise<void> {
   const task = await provider.getTask();
@@ -199,22 +230,15 @@ async function main<D extends DataType, N extends Network>(
   console.log({ args });
 
   const dataSplits = await Promise.all(
-    Range(0, numberOfUsers).map(async (i) =>
-      getTaskData(task.id, i, numberOfUsers, args.datasetPath),
+    Range(0, numberOfUsers).map((i) =>
+      loadData(task, i, numberOfUsers, args.datasetPath),
     ),
   );
 
   let validationData: Dataset<DataFormat.Raw[D]> | undefined = undefined;
   if (args.validationDatasetPath) {
     validationData = (
-      await getTaskData(
-        task.id,
-        0,
-        1,
-        args.validationDatasetPath,
-        true,
-        args.validationDatasetPath,
-      )
+      await loadData(task, 0, 1, args.validationDatasetPath, true)
     ).cached() as Dataset<DataFormat.Raw[D]>;
   }
 

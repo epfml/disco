@@ -1,8 +1,10 @@
 import createDebug from "debug";
 import { createRouter, createWebHistory } from "vue-router";
+
+import { tokenFromHash } from "@epfml/discojs";
+
 import { scrollToTop } from "@/utils";
 import { useToaster } from "@/composables/toaster";
-import { tokenFromHash } from "@/private_link";
 import { useTasksStore } from "@/store";
 
 import TrainingBar from "@/components/progress_bars/TrainingBar.vue";
