@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as msgpack from "@msgpack/msgpack";
 
 import type { EventConnection } from "#client/event_connection";
@@ -10,7 +18,7 @@ import {
 import type { PeerTransport } from "#client/decentralized/peer";
 import * as decentralizedMessages from "#client/decentralized/messages";
 import type { Message, NarrowMessage } from "#client/messages";
-import { MType } from "#client/mtype";
+import { INVALID_TOKEN_CLOSE_CODE, MType } from "#client/mtype";
 import type * as federatedMessages from "#client/federated/messages";
 import { EventEmitter } from "#utils/event_emitter";
 
@@ -20,6 +28,8 @@ const { sockets, FakeWebSocket } = vi.hoisted(() => {
     binaryType = "";
     onmessage?: (event: { data: unknown }) => void;
     onopen?: () => void;
+    onclose?: (event: { code: number; reason: string }) => void;
+    send(): void {}
     constructor() {
       sockets.push(this);
     }
@@ -246,5 +256,49 @@ describe("sendAndWaitWithRetry", () => {
 
     // A pending timer would keep the event loop alive after connecting
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("WebSocketServer", () => {
+  /** Connect to a fake server, returning its socket */
+  async function connectToFake(): Promise<{
+    server: WebSocketServer;
+    socket: InstanceType<typeof FakeWebSocket>;
+  }> {
+    const connecting = WebSocketServer.connect(
+      new URL("ws://localhost"),
+      decentralizedMessages.isMessageFromServer,
+      () => true,
+    );
+    const socket = sockets.at(-1);
+    assert(socket !== undefined);
+    socket.onopen?.();
+    return { server: await connecting, socket };
+  }
+
+  it("stops waiting for an answer when the server refuses the token", async () => {
+    const { server, socket } = await connectToFake();
+    const waiting = sendAndWaitWithRetry(
+      server,
+      CLIENT_CONNECTED,
+      MType.NewDecentralizedNodeInfo,
+      { signal: server.closed },
+    );
+
+    socket.onclose?.({ code: INVALID_TOKEN_CLOSE_CODE, reason: "" });
+
+    await expect(waiting).rejects.toThrow(
+      "the server refused the private task's token",
+    );
+  });
+
+  it("tells the code of any other close", async () => {
+    const { server, socket } = await connectToFake();
+
+    socket.onclose?.({ code: 1011, reason: "" });
+
+    expect(server.closed.reason).toEqual(
+      new Error("the server closed the connection with code 1011"),
+    );
   });
 });

@@ -9,7 +9,7 @@ import {
 } from "#client/decentralized/peer";
 import type { NodeID } from "#client/types";
 import * as decentralizedMessages from "#client/decentralized/messages";
-import { MType } from "#client/mtype";
+import { INVALID_TOKEN_CLOSE_CODE, MType } from "#client/mtype";
 import { type NarrowMessage, type Message } from "#client/messages";
 import { abortable, timeout } from "#client/utils";
 import { shortenId } from "#client/utils";
@@ -225,6 +225,8 @@ export class WebSocketServer
   extends EventEmitter<{ [K in MType]: NarrowMessage<K> }>
   implements EventConnection
 {
+  readonly #closed = new AbortController();
+
   private constructor(
     private readonly socket: WebSocket,
     private readonly validateSent?: (msg: Message) => boolean,
@@ -271,6 +273,13 @@ export class WebSocketServer
         event.reason,
         event.wasClean,
       );
+      server.#closed.abort(
+        new Error(
+          event.code === INVALID_TOKEN_CLOSE_CODE
+            ? "the server refused the private task's token"
+            : `the server closed the connection with code ${event.code}`,
+        ),
+      );
     };
 
     return await new Promise((resolve, reject) => {
@@ -283,6 +292,14 @@ export class WebSocketServer
         resolve(server);
       };
     });
+  }
+
+  /**
+   * Aborted when the server closes the connection, so that waiting for its
+   * answers can stop, such as when it refuses the private task's token
+   */
+  get closed(): AbortSignal {
+    return this.#closed.signal;
   }
 
   disconnect(): Promise<void> {
