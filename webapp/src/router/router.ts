@@ -105,7 +105,10 @@ router.beforeEach(async (to) => {
   } catch (e) {
     // the task page then redirects to not-found
     debug("while fetching private task %s: %o", id, e);
-    useToaster().error("This private link is invalid");
+    // the store already tells when the server is unreachable, and then the
+    // link may well be valid
+    if (tasksStore.tasks !== "failed")
+      useToaster().error("This private link is invalid");
   }
 });
 
