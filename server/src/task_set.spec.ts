@@ -3,7 +3,6 @@ import { assert, describe, expect, it } from "vitest";
 import type { Task } from "@epfml/discojs";
 import { defaultTasks, serializeTaskToJSON } from "@epfml/discojs";
 
-import type { AccessPolicy } from "./task_set.js";
 import { TaskSet } from "./task_set.js";
 import { titanicModelSet } from "../tests/utils.js";
 import { generateToken, hashToken } from "./access_token.js";
@@ -29,21 +28,7 @@ describe("TaskSet", () => {
 
     taskSet.addTask(task, modelID);
 
-    expect(taskSet.policies.get(task.id)).to.deep.equal({
-      visibility: "public",
-    });
-  });
-
-  it("keeps the given access policy next to the task", async () => {
-    const { taskSet, task, modelID } = await setup();
-    const policy: AccessPolicy = {
-      visibility: "private",
-      tokenHash,
-    };
-
-    taskSet.addTask(task, modelID, policy);
-
-    expect(taskSet.policies.get(task.id)).to.equal(policy);
+    expect(taskSet.canAccess(task.id)).to.be.true;
   });
 
   it("doesn't leak the token hash through the task", async () => {
@@ -80,16 +65,18 @@ describe("TaskSet", () => {
 
   it("doesn't change the policy when adding a duplicate task", async () => {
     const { taskSet, task, modelID } = await setup();
-    const policy: AccessPolicy = {
+    const token = generateToken();
+    taskSet.addTask(task, modelID, {
       visibility: "private",
-      tokenHash,
-    };
-    taskSet.addTask(task, modelID, policy);
+      tokenHash: hashToken(token),
+    });
 
+    // public by default
     expect(() => taskSet.addTask(task, modelID)).to.throw(
       "added task already exists",
     );
-    expect(taskSet.policies.get(task.id)).to.equal(policy);
+    expect(taskSet.canAccess(task.id)).to.be.false;
+    expect(taskSet.canAccess(task.id, token)).to.be.true;
   });
 
   describe("canAccess", () => {
