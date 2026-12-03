@@ -1,6 +1,6 @@
 import express from "express";
 import type * as http from "node:http";
-import { afterEach, assert, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   defaultModels,
@@ -112,9 +112,7 @@ describe("POST /tasks", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
     expect(Object.keys(body)).toEqual(["id"]); // no token
-    expect(taskSet.policies.get(body.id as string)).toEqual({
-      visibility: "public",
-    });
+    expect(taskSet.canAccess(body.id as string)).toBe(true);
   });
 
   it("returns a 256-bit token for a private task", async () => {
@@ -130,10 +128,13 @@ describe("POST /tasks", () => {
 
   it("stores only the token's hash", async () => {
     const { taskSet, url } = await startRouter();
+    // the policy is only checked through canAccess, so look at what is added
+    const addTask = vi.spyOn(taskSet, "addTask");
 
     const { id, token } = await postPrivateTask(url);
 
-    const policy = taskSet.policies.get(id);
+    const [[task, , policy]] = addTask.mock.calls;
+    expect(task.id).toBe(id);
     expect(policy).toEqual({
       visibility: "private",
       tokenHash: hashToken(token),

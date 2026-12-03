@@ -42,7 +42,8 @@ export class TaskSet extends EventEmitter<{
   // Keep track of previously initialized task-model pairs
   #tasks = Map<Task.ID, TaskAndModel>();
   // Kept apart from #tasks so that neither the getter nor the 'newTask'
-  // event can hand the policy to code that serializes tasks for clients
+  // event can hand the policy to code that serializes tasks for clients,
+  // and only checked through canAccess so that no caller gets token hashes
   #policies = Map<Task.ID, AccessPolicy>();
   #modelSet: ModelSet;
 
@@ -53,11 +54,6 @@ export class TaskSet extends EventEmitter<{
 
   get tasks(): Map<Task.ID, TaskAndModel> {
     return this.#tasks;
-  }
-
-  /** Access policy of each task, keyed like {@link tasks} */
-  get policies(): Map<Task.ID, AccessPolicy> {
-    return this.#policies;
   }
 
   /**
@@ -96,8 +92,8 @@ export class TaskSet extends EventEmitter<{
     model: ModelCardInfo.ID | EncodedModel,
     policy: AccessPolicy = { visibility: "public" },
   ): void {
+    // only a guard, as the router gives each task a new random ID
     if (this.#tasks.has(task.id)) {
-      // Note: Error message is being matched in task_router.ts
       throw new Error("added task already exists");
     }
 
