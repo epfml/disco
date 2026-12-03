@@ -130,6 +130,8 @@ export default defineConfigWithVueTs(
   },
   { ignores: ["**/dist/*"] },
   { ignores: ["**/src/protobuf/"] },
+  // standalone benchmark, not part of the TypeScript workspace
+  { ignores: ["benchmarks/"] },
 
   // don't use linter for formatting
   skipFormatting,

@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>MNIST: tfjs vs Burn</title>
+<style>
+  body {
+    font: 14px system-ui;
+    margin: 16px;
+    background: #fff;
+    color: #111;
+  }
+  pre {
+    background: #f4f4f4;
+    padding: 8px;
+  }
+</style>
+<p>
+  Run with <code>?run=tfjs</code>, <code>?run=tfjs-cpu</code>
+  <code>?run=burn</code> or <code>?run=burn-gpu</code>, and
+  <code>&amp;epochs=N</code>.
+</p>
+<pre id="log"></pre>
+<script type="module">
+  const params = new URLSearchParams(location.search);
+  const run = params.get("run") ?? "tfjs";
+  const epochs = Number(params.get("epochs") ?? 3);
+  window.results = { run, epochs: [], done: false };
+  const log = (s) => (document.getElementById("log").textContent += s + "\n");
+  const worker = run.startsWith("burn")
+    ? new Worker("burn-worker.js", { type: "module" })
+    : new Worker("tfjs-worker.js");
+  worker.onerror = (e) => {
+    window.results.error = e.message;
+    log("error: " + e.message);
+  };
+  worker.onmessage = ({ data }) => {
+    if (data.info) window.results.info = data.info;
+    else if (data.done) window.results.done = true;
+    else window.results.epochs.push(data);
+    log(JSON.stringify(data));
+  };
+  worker.postMessage({
+    epochs,
+    pkg: params.get("pkg") ?? "pkg-gpu",
+    gpu: run === "burn-gpu",
+    syncEveryBatch: params.get("sync") !== "epoch",
+    backend: { tfjs: "webgl", "tfjs-cpu": "cpu" }[run] ?? "webgl",
+  });
+</script>
