@@ -384,6 +384,9 @@ importers:
       debug:
         specifier: 'catalog:'
         version: 4.4.3(supports-color@8.1.1)
+      immutable:
+        specifier: 'catalog:'
+        version: 5.1.8
       node-fetch:
         specifier: 2.7.0
         version: 2.7.0

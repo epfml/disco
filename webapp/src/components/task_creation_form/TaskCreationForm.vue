@@ -764,6 +764,7 @@ import * as tf from "@tensorflow/tfjs";
 
 import {
   TFJS,
+  privateTaskLink,
   pushTask,
   Task,
   Tokenizer,
@@ -778,7 +779,6 @@ import {
 
 import { useToaster } from "@/composables/toaster";
 import { CONFIG } from "@/config";
-import { privateTaskLink } from "@/private_link";
 import { scrollToTop } from "@/utils";
 import IconCard from "@/components/containers/IconCard.vue";
 import CustomButton from "@/components/simple/CustomButton.vue";
@@ -1196,7 +1196,11 @@ async function onSubmit(form: unknown): Promise<void> {
   }
   // so that the creator can join without the link
   tokens.value = tokens.value.set(created.id, token);
-  privateLink.value = privateTaskLink(created.id, token);
+  privateLink.value = privateTaskLink(
+    new URL(window.location.origin),
+    created.id,
+    token,
+  );
   scrollToTop();
 }
 

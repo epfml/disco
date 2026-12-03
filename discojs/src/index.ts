@@ -78,6 +78,9 @@ export {
   pushTask,
   fetchTask,
   fetchTasks,
+  parsePrivateTaskLink,
+  privateTaskLink,
+  tokenFromHash,
 } from "./task/index.js";
 export type {
   TaskProvider,

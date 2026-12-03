@@ -13,3 +13,8 @@ export type {
 } from "./training_information.js";
 
 export { pushTask, fetchTask, fetchTasks } from "./task_handler.js";
+export {
+  parsePrivateTaskLink,
+  privateTaskLink,
+  tokenFromHash,
+} from "./private_link.js";
