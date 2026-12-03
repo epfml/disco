@@ -47,11 +47,13 @@ export const useTasksStore = defineStore("tasks", () => {
    * Add a private task and its token, fetching the task with it.
    * The public tasks are fetched first, so that they don't replace it.
    *
-   * @throws if the server doesn't give the task, such as for a wrong token
+   * @throws if the server doesn't give the task, such as for a wrong token,
+   *   or if it is unreachable
    */
   async function addPrivateTask(id: Task.ID, token: string): Promise<void> {
     await publicTasksFetched;
-    if (typeof tasks.value === "string") return; // server unreachable
+    if (typeof tasks.value === "string")
+      throw new Error("the server is unreachable");
 
     const task = await fetchTask(CONFIG.serverUrl, id, token);
     tokens.value = tokens.value.set(id, token);

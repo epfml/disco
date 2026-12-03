@@ -15,6 +15,9 @@ import { CONFIG } from "@/config";
 
 import { useTasksStore } from "../tasks";
 
+const toaster = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock("@/composables/toaster", () => ({ useToaster: () => toaster }));
+
 const TOKEN = "the-task-token";
 
 /** Serve the titanic task publicly, and a private copy of it behind TOKEN */
@@ -43,6 +46,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
 });
 
 describe("addPrivateTask", () => {
@@ -66,5 +70,21 @@ describe("addPrivateTask", () => {
     assert(typeof store.tasks !== "string");
     expect(store.tasks.has("private-task")).toBe(false);
     expect(store.tokens.isEmpty()).toBe(true);
+  });
+
+  it("throws when the server is unreachable", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    setActivePinia(createPinia());
+    const store = useTasksStore();
+
+    await expect(store.addPrivateTask("private-task", TOKEN)).rejects.toThrow(
+      "the server is unreachable",
+    );
+
+    expect(store.tasks).toBe("failed");
+    expect(store.tokens.isEmpty()).toBe(true);
+    expect(toaster.error).toHaveBeenCalledExactlyOnceWith(
+      "The server is unreachable. Please try again later.",
+    );
   });
 });
