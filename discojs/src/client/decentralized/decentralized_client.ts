@@ -152,11 +152,12 @@ export class DecentralizedClient extends Client<"decentralized"> {
     // Create a WebSocket connection with the server
     // The client then waits for the server to forward it other client's network information.
     // Upon receiving other peer's information, the clients establish a peer-to-peer WebRTC connection.
-    this._server = await WebSocketServer.connect(
+    const server = await WebSocketServer.connect(
       serverURL,
       messages.isMessageFromServer,
       messages.isMessageToServer,
     );
+    this._server = server;
     this.server.on(MType.SignalForPeer, (event) => {
       if (this.#pool === undefined)
         throw new Error("received signal but peer pool is undefined");
@@ -188,7 +189,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
         msg,
         MType.NewDecentralizedNodeInfo,
         {
-          signal: this.stopSignal,
+          signal: AbortSignal.any([this.stopSignal, server.closed]),
         },
       );
 

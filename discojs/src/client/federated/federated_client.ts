@@ -53,11 +53,12 @@ export class FederatedClient extends Client<"federated"> {
     }
     serverURL.pathname += `federated/${this.task.id}`;
     // Opens a new WebSocket connection with the server and listens to new messages over the channel
-    this._server = await WebSocketServer.connect(
+    const server = await WebSocketServer.connect(
       serverURL,
       messages.isMessageFromServer,
       messages.isMessageToServer,
     );
+    this._server = server;
 
     // c.f. setupServerCallbacks doc for explanation
     let receivedEnoughParticipants = false;
@@ -68,7 +69,7 @@ export class FederatedClient extends Client<"federated"> {
     const msg = this.clientConnectedMessage();
     const { id, waitForMoreParticipants, payload, round, nbOfParticipants } =
       await sendAndWaitWithRetry(this.server, msg, MType.NewFederatedNodeInfo, {
-        signal: this.stopSignal,
+        signal: AbortSignal.any([this.stopSignal, server.closed]),
       });
 
     // This should come right after receiving the message to make sure
