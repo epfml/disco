@@ -4,14 +4,16 @@ import { Map, Set as ImmutableSet } from "immutable";
 import type {
   DataType,
   Network,
+  Task,
   TaskProvider,
   AggregationConfig,
   AggregationStrategy,
 } from "@epfml/discojs";
 import {
   defaultTasks,
-  GPT,
+  fetchTask,
   aggregationConfigSchema,
+  parsePrivateTaskLink,
   DECENTRALIZED_AGGREGATION_STRATEGIES,
 } from "@epfml/discojs";
 
@@ -87,7 +89,10 @@ function parseValidationMode(raw: string): ValidationMode {
 }
 
 export interface BenchmarkArguments {
-  provider: TaskProvider<DataType, Network>;
+  /** Gives the task to train, with the arguments' overrides */
+  provider: { getTask(): Promise<Task<DataType, Network>> };
+  /** Predefined task to train, unset when joining a private task */
+  task?: Task.ID;
   testID: string;
   numberOfUsers: number;
   epochs: number;
@@ -146,7 +151,7 @@ type BenchmarkUnsafeArguments = Omit<
 > & {
   aggregator: AggregationStrategy;
   aggregatorParams?: Record<string, unknown>;
-  task: string;
+  task?: string;
   datasetPath?: string;
   validationDatasetPath?: string;
   help?: boolean;
@@ -160,8 +165,9 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
     task: {
       type: String,
       alias: "t",
-      description: "Task: tinder_dog, titanic, cifar10 or lus_covid",
-      defaultValue: "tinder_dog",
+      description:
+        "Predefined task: lus_covid (default), tinder_dog, titanic or cifar10. Not given when joining a private task",
+      optional: true,
     },
     numberOfUsers: {
       type: Number,
@@ -359,10 +365,70 @@ const supportedTasks = Map(
   ),
 );
 
-const provider = supportedTasks.get(unsafeArgs.task);
-if (provider === undefined) {
-  throw Error(`${unsafeArgs.task} not implemented.`);
+/**
+ * Private task to join, given by its link in DISCO_PRIVATE_LINK.
+ * It isn't an argument, which other users of the machine see in the process
+ * list, and it is kept out of `args`, which is printed and saved with the logs.
+ */
+export const privateTask = parsePrivateLinkVariable(
+  process.env.DISCO_PRIVATE_LINK,
+);
+
+function parsePrivateLinkVariable(
+  raw: string | undefined,
+): { id: Task.ID; token: string } | undefined {
+  if (raw === undefined) return undefined;
+
+  let link;
+  try {
+    link = new URL(raw);
+  } catch {
+    // not rethrown, as Node's error holds the link and its token
+    throw new Error("DISCO_PRIVATE_LINK isn't a URL");
+  }
+  return parsePrivateTaskLink(link);
 }
+
+if (privateTask !== undefined && unsafeArgs.task !== undefined)
+  throw new Error(
+    "task can't be given with DISCO_PRIVATE_LINK, the link gives it",
+  );
+
+/** Predefined task to train, unless joining a private one */
+const predefinedTask = unsafeArgs.task ?? "lus_covid";
+
+/** Load the predefined task with the given ID */
+function predefinedTaskLoader(
+  id: Task.ID,
+): () => Promise<Task<DataType, Network>> {
+  const provider = supportedTasks.get(id);
+  if (provider === undefined) throw Error(`${id} not implemented.`);
+  return () => provider.getTask();
+}
+
+/** Fetch the given private task from the host */
+function privateTaskLoader(task: {
+  id: Task.ID;
+  token: string;
+}): () => Promise<Task<DataType, Network>> {
+  return async () => {
+    try {
+      return await fetchTask(unsafeArgs.host, task.id, task.token);
+    } catch (cause) {
+      // the server answers 404 to a wrong token, as for an unknown task
+      throw new Error(
+        `unable to get the private task from ${unsafeArgs.host.origin}, check DISCO_PRIVATE_LINK and host`,
+        { cause },
+      );
+    }
+  };
+}
+
+/** Task to train, without the arguments' overrides */
+const loadTask =
+  privateTask === undefined
+    ? predefinedTaskLoader(predefinedTask)
+    : privateTaskLoader(privateTask);
 
 const {
   aggregator: cliAggregator,
@@ -370,7 +436,7 @@ const {
   ...restUnsafeArgs
 } = unsafeArgs;
 
-const baseTask = await provider.getTask();
+const baseTask = await loadTask();
 if (baseTask.trainingInformation.scheme === "local") {
   if (cliAggregator !== "mean") {
     throw new Error(
@@ -403,10 +469,11 @@ const aggregationConfig = aggregationConfigSchema.parse({
 
 export const args: BenchmarkArguments = {
   ...restUnsafeArgs,
+  task: privateTask === undefined ? predefinedTask : undefined,
   aggregationConfig,
   provider: {
     async getTask() {
-      const task = await provider.getTask();
+      const task = await loadTask();
 
       // Override training information
       task.trainingInformation.batchSize = unsafeArgs.batchSize;
@@ -481,36 +548,6 @@ export const args: BenchmarkArguments = {
       }
 
       return task;
-    },
-    modelCard: {
-      card: provider.modelCard.card,
-      async getModel() {
-        const model = await provider.modelCard.getModel();
-
-        try {
-          if (unsafeArgs.learningRate !== undefined) {
-            if (!(model instanceof GPT))
-              throw new Error(
-                "learningRate override is only supported for GPT models",
-              );
-            if (
-              !Number.isFinite(unsafeArgs.learningRate) ||
-              unsafeArgs.learningRate <= 0
-            )
-              throw new Error("learningRate must be a positive finite number");
-
-            model.setLearningRate(unsafeArgs.learningRate);
-            console.log(
-              `Overriding GPT learning rate to ${unsafeArgs.learningRate}`,
-            );
-          }
-        } catch (e) {
-          model.dispose();
-          throw e;
-        }
-
-        return model;
-      },
     },
   },
 };
