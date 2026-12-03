@@ -202,8 +202,29 @@ describe("GET /tasks/schema", { timeout: 20_000 }, () => {
     const schema = z
       .looseObject({ $schema: z.string(), allOf: z.array(z.unknown()) })
       .parse(await res.json());
-    // Task.schema is an intersection of the base, data type and network schemas
+    // an intersection of the base, data type and network schemas
     expect(schema.allOf.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("leaves out the ID, which the server gives", async () => {
+    const url = await startServer(
+      [defaultModels.TitanicClassifier],
+      [defaultTasks.titanic],
+    );
+
+    const schema = z
+      .looseObject({
+        allOf: z.array(
+          // unions of data types or networks have no properties of their own
+          z.looseObject({
+            properties: z.record(z.string(), z.unknown()).optional(),
+          }),
+        ),
+      })
+      .parse(await (await fetch(new URL("tasks/schema", url))).json());
+
+    for (const { properties = {} } of schema.allOf)
+      expect(properties).not.toHaveProperty("id");
   });
 
   it("describes the task fields", async () => {

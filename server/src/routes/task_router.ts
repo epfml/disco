@@ -24,10 +24,8 @@ function statusForAddTaskError(e: unknown): number {
   if (!(e instanceof Error)) return 500;
 
   switch (e.message) {
-    case "added task already exists":
     case "referenced model unavailable":
     case "task and model data types do not match":
-    case "model already exists":
       return 409;
     case "uploaded model is invalid":
       return 400;
@@ -87,11 +85,12 @@ export class TaskRouter {
       );
     });
 
-    // Return the task schema to advertise available options
+    // Return the schema of what POST takes to advertise available options,
+    // a definition without the ID that the server gives
     this.#expressRouter.get("/schema", (_, res) => {
       res
         .status(200)
-        .send(Task.schema.toJSONSchema({ unrepresentable: "any" }));
+        .send(Task.definitionSchema.toJSONSchema({ unrepresentable: "any" }));
     });
 
     // Return a single task, which is how clients get a private one
@@ -197,6 +196,7 @@ export class TaskRouter {
     encoded: Encoded,
   ): Promise<ModelCardInfo.ID> {
     const info: ModelCardInfo<DataType> = {
+      // unique, as the task's ID is a new random UUID
       id: `${task.id}-model`,
       name: task.displayInformation.title,
       dataType: task.dataType,
