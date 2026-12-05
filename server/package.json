@@ -27,7 +27,7 @@
     "express-ws": "5.0.2",
     "immutable": "catalog:",
     "uuid": "14.0.0",
-    "ws": "8.21.0",
+    "ws": "8.23.0",
     "zod": "catalog:"
   },
   "devDependencies": {
