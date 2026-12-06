@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Peer } from "#client/decentralized/peer";
+import { DEFAULT_RTC_CONFIGURATION, Peer } from "#client/decentralized/peer";
 import { Packet } from "#client/decentralized/packet";
 
 const { pc, channel, createPeerConnection } = vi.hoisted(() => {
@@ -57,16 +57,18 @@ describe("peer transport", () => {
   });
 
   it("restores the STUN servers previously supplied by simple-peer", () => {
-    expect(createPeerConnection).toHaveBeenCalledWith({
-      iceServers: [
-        {
-          urls: [
-            "stun:stun.l.google.com:19302",
-            "stun:global.stun.twilio.com:3478",
-          ],
-        },
-      ],
-    });
+    expect(createPeerConnection).toHaveBeenCalledWith(
+      DEFAULT_RTC_CONFIGURATION,
+    );
+  });
+
+  it("forwards a custom RTCConfiguration to RTCPeerConnection", async () => {
+    const customConfig: RTCConfiguration = { iceServers: [] };
+    const customPeer = new Peer("2", true, customConfig);
+
+    expect(createPeerConnection).toHaveBeenLastCalledWith(customConfig);
+
+    await customPeer.destroy();
   });
 
   it.each([16_384, 1024 * 1024 * 1024, Infinity])(
