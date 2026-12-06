@@ -34,7 +34,7 @@ Non-mandatory fields will automatically use values from the task specification.
 ### Test specification arguments
 
 - `testID`: (mandatory) arbitrary test ID defined by the user for the test run
-- `task`: (mandatory) pre-defined task (adding a new task is described in the next section)
+- `task`: predefined task, `lus_covid` by default (adding a new task is described [below](#adding-new-tasks)). Not given when [joining a private task](#joining-a-private-task)
 - `numberOfUsers`: number of users participating in the learning round
 - `host`: URL of the server to connect to, defaults to `http://localhost:8080`
 - `outputPath`: path to save logs and models, defaults to `./<testID>`
@@ -44,7 +44,7 @@ Non-mandatory fields will automatically use values from the task specification.
 
 ### Dataset arguments
 
-- `datasetPath`: path to the training dataset
+- `datasetPath`: path to the training dataset, needed to join a private task
 - `validationDatasetPath`: path to a separate validation dataset shared by all clients, takes precedence over `validationSplit`
 
 ### Learning hyperparameters
@@ -76,6 +76,22 @@ Non-mandatory fields will automatically use values from the task specification.
 ### Differential Privacy parameters
 
 - `epsilon`, `delta`, `dpDefaultClippingRadius`: (optional, for testing with differential privacy) differential privacy hyperparameters
+
+## Joining a private task
+
+To join a private task, set `DISCO_PRIVATE_LINK` to the link its creator shared, and `datasetPath` to your data:
+
+```bash
+DISCO_PRIVATE_LINK='https://<webapp>/<taskID>#token=…' pnpm start --testID private --host https://<server> --datasetPath <path>
+```
+
+The CLI fetches the task from `host` with the link's token, which it also sends to download the model and join the training. The task's data type tells how to read `datasetPath`, which is split between the `numberOfUsers` users:
+
+- tabular: a CSV file with the task's input and output columns
+- text: a text file
+- image: either a directory with one folder of images per label, named after the label, or a CSV file with `filename` and `label` columns, as in the webapp. The CSV's filenames have no extension, and the images are next to the CSV. Labels must be among the task's. The images are shuffled, as nothing else shuffles them during training
+
+The link is an environment variable rather than an argument because other users of the machine can see the process list. The token is not printed or saved in the logs, and the CLI only sends it over HTTPS, except to `localhost`.
 
 ## Adding new tasks
 
