@@ -32,8 +32,7 @@ async function makeController(
     trainingInformation: {
       ...baseTask.trainingInformation,
       scheme: "federated",
-      aggregationStrategy: "mean",
-      aggregationParams: undefined,
+      aggregation: { strategy: "mean" },
       roundDuration: 1,
       minNbOfParticipants,
     },

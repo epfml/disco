@@ -12,12 +12,35 @@ import {
   defaultTasks,
   GPT,
   aggregationConfigSchema,
-  DECENTRALIZED_AGGREGATION_STRATEGIES,
+  AGGREGATION_STRATEGIES_BY_SCHEME,
 } from "@epfml/discojs";
 
-const aggregationStrategies = new Set<AggregationStrategy>(
-  DECENTRALIZED_AGGREGATION_STRATEGIES,
+const aggregationStrategies = ImmutableSet<AggregationStrategy>(
+  Object.values(AGGREGATION_STRATEGIES_BY_SCHEME).flat(),
 );
+
+function assertSupportedAggregator(
+  scheme: Network,
+  strategy: AggregationStrategy,
+): void {
+  if (scheme === "local") {
+    if (strategy !== "mean") {
+      throw new Error(
+        `${strategy} aggregator is not supported for local training`,
+      );
+    }
+    return;
+  }
+  if (
+    !ImmutableSet<AggregationStrategy>(
+      AGGREGATION_STRATEGIES_BY_SCHEME[scheme],
+    ).has(strategy)
+  ) {
+    throw new Error(
+      `${strategy} aggregation is not supported for ${scheme} training`,
+    );
+  }
+}
 
 function parseAggregator(raw: string): AggregationStrategy {
   if (aggregationStrategies.has(raw as AggregationStrategy)) {
@@ -371,34 +394,17 @@ const {
 } = unsafeArgs;
 
 const baseTask = await provider.getTask();
-if (baseTask.trainingInformation.scheme === "local") {
-  if (cliAggregator !== "mean") {
-    throw new Error(
-      `${cliAggregator} aggregator is not supported for local training`,
-    );
-  }
-} else if (
-  cliAggregator === "secure" &&
-  baseTask.trainingInformation.scheme !== "decentralized"
-) {
-  throw new Error(
-    "Secure aggregation is only supported for decentralized learning",
-  );
-}
+assertSupportedAggregator(baseTask.trainingInformation.scheme, cliAggregator);
 
 // Preserve task defaults for the same strategy when CLI omits or partially overrides params
 const existingParams =
-  baseTask.trainingInformation.scheme !== "local" &&
-  baseTask.trainingInformation.aggregationStrategy === cliAggregator
-    ? baseTask.trainingInformation.aggregationParams
+  baseTask.trainingInformation.aggregation.strategy === cliAggregator
+    ? baseTask.trainingInformation.aggregation.params
     : undefined;
 
 const aggregationConfig = aggregationConfigSchema.parse({
-  aggregationStrategy: cliAggregator,
-  aggregationParams:
-    existingParams !== undefined || cliAggregatorParams !== undefined
-      ? { ...existingParams, ...cliAggregatorParams }
-      : undefined,
+  strategy: cliAggregator,
+  params: { ...existingParams, ...cliAggregatorParams },
 });
 
 export const args: BenchmarkArguments = {
@@ -454,7 +460,14 @@ export const args: BenchmarkArguments = {
         task.trainingInformation.learningRate = unsafeArgs.learningRate;
       }
 
-      Object.assign(task.trainingInformation, aggregationConfig);
+      assertSupportedAggregator(
+        task.trainingInformation.scheme,
+        aggregationConfig.strategy,
+      );
+      // Scheme compatibility is enforced above; TS cannot narrow a union property write in one line.
+      (
+        task.trainingInformation as { aggregation: AggregationConfig }
+      ).aggregation = aggregationConfig;
 
       // For DP
       const { dpDefaultClippingRadius, epsilon, delta } = unsafeArgs;
@@ -472,11 +485,13 @@ export const args: BenchmarkArguments = {
           : 1;
 
         // for the case where privacy parameters are not defined in the default tasks
-        task.trainingInformation.privacy ??= {};
-        task.trainingInformation.privacy.differentialPrivacy = {
-          clippingRadius: defaultRadius,
-          epsilon: epsilon,
-          delta: delta,
+        task.trainingInformation.precommunication = {
+          ...task.trainingInformation.precommunication,
+          privacy: {
+            clippingRadius: defaultRadius,
+            epsilon: epsilon,
+            delta: delta,
+          },
         };
       }
 
