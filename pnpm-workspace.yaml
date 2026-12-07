@@ -23,6 +23,8 @@ overrides:
   "@xenova/transformers>sharp": 0.35.5
   "@tensorflow/tfjs-node>tar": "file:patches/tar-compat"
   "@mapbox/node-pre-gyp>tar": "file:patches/tar-compat"
+  "@tensorflow/tfjs-node>rimraf": "file:patches/rimraf-compat"
+  "@mapbox/node-pre-gyp>rimraf": "file:patches/rimraf-compat"
   "@tensorflow/tfjs-node>adm-zip": 0.6.1
   "onnx-proto>protobufjs": 7.6.5
   "@jimp/types>zod": 4.6.7
