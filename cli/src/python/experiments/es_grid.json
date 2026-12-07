@@ -16,42 +16,42 @@
     {
       "testID": "cifar10_lenet5_H0_grid",
       "task": "cifar10_lenet5",
-      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/H0",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_0/H0",
       "testDatasetPath": "../datasets/ES-benchmark/cifar10/test/labels.csv",
       "learningRate": 0.03
     },
     {
       "testID": "cifar10_lenet5_H1_grid",
       "task": "cifar10_lenet5",
-      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/H1",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_0/H1",
       "testDatasetPath": "../datasets/ES-benchmark/cifar10/test/labels.csv",
       "learningRate": 0.03
     },
     {
       "testID": "cifar10_lenet5_H2_grid",
       "task": "cifar10_lenet5",
-      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/H2",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_0/H2",
       "testDatasetPath": "../datasets/ES-benchmark/cifar10/test/labels.csv",
       "learningRate": 0.03
     },
     {
       "testID": "covertype_mlp_H0_grid",
       "task": "covertype_mlp",
-      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/H0",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_0/H0",
       "testDatasetPath": "../datasets/ES-benchmark/covertype/test.csv",
       "learningRate": 0.3
     },
     {
       "testID": "covertype_mlp_H1_grid",
       "task": "covertype_mlp",
-      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/H1",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_0/H1",
       "testDatasetPath": "../datasets/ES-benchmark/covertype/test.csv",
       "learningRate": 0.3
     },
     {
       "testID": "covertype_mlp_H2_grid",
       "task": "covertype_mlp",
-      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/H2",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_0/H2",
       "testDatasetPath": "../datasets/ES-benchmark/covertype/test.csv",
       "learningRate": 0.3
     }

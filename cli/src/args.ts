@@ -212,7 +212,8 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
     },
     seed: {
       type: Number,
-      description: "Seed of the model initialization for the experiment tasks",
+      description:
+        "Seed of the model initialization for the experiment tasks. The data partition of a seed is chosen with --datasetPath",
       defaultValue: 0,
     },
     saveLogs: {
