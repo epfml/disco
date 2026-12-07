@@ -7,11 +7,15 @@ import type {
   TaskProvider,
   AggregationConfig,
   AggregationStrategy,
+  TrainingStrategyConfig,
+  TrainingStrategyName,
 } from "@epfml/discojs";
 import {
   defaultTasks,
   aggregationConfigSchema,
+  trainingStrategySchema,
   AGGREGATION_STRATEGIES_BY_SCHEME,
+  TRAINING_STRATEGIES,
 } from "@epfml/discojs";
 
 const aggregationStrategies = ImmutableSet<AggregationStrategy>(
@@ -48,54 +52,68 @@ function parseAggregator(raw: string): AggregationStrategy {
   throw new Error(`Aggregator ${raw} is not supported.`);
 }
 
-function parseAggregatorParams(raw: string): Record<string, unknown> {
-  if (raw.trim().length === 0) {
-    throw new Error(
-      'Invalid aggregatorParams: expected comma-separated "key=value" pairs',
-    );
-  }
+const trainingStrategies =
+  ImmutableSet<TrainingStrategyName>(TRAINING_STRATEGIES);
 
-  const params: Record<string, unknown> = {};
-  for (const pair of raw.split(",")) {
-    const trimmedPair = pair.trim();
-    if (trimmedPair.length === 0) {
+function parseTrainingStrategy(raw: string): TrainingStrategyName {
+  if (trainingStrategies.has(raw as TrainingStrategyName)) {
+    return raw as TrainingStrategyName;
+  }
+  throw new Error(`Training strategy ${raw} is not supported.`);
+}
+
+function parseKeyValueParams(
+  flagName: string,
+): (raw: string) => Record<string, unknown> {
+  return (raw: string): Record<string, unknown> => {
+    if (raw.trim().length === 0) {
       throw new Error(
-        'Invalid aggregatorParams: empty entry, expected "key=value"',
+        `Invalid ${flagName}: expected comma-separated "key=value" pairs`,
       );
-    }
-    const eqIdx = trimmedPair.indexOf("=");
-    if (eqIdx === -1) {
-      throw new Error(
-        `Invalid parameter format "${trimmedPair}", expected "key=value"`,
-      );
-    }
-    const key = trimmedPair.slice(0, eqIdx).trim();
-    const valStr = trimmedPair.slice(eqIdx + 1).trim();
-    if (key.length === 0) {
-      throw new Error(
-        `Invalid parameter format "${trimmedPair}", key cannot be empty`,
-      );
-    }
-    if (valStr.length === 0) {
-      throw new Error(
-        `Invalid parameter format "${trimmedPair}", value cannot be empty`,
-      );
-    }
-    if (Object.hasOwn(params, key)) {
-      throw new Error(`Duplicate parameter key "${key}"`);
     }
 
-    const lower = valStr.toLowerCase();
-    if (lower === "true") {
-      params[key] = true;
-    } else if (lower === "false") {
-      params[key] = false;
-    } else {
-      const num = Number(valStr);
-      params[key] = Number.isFinite(num) ? num : valStr;
+    const params: Record<string, unknown> = {};
+    for (const pair of raw.split(",")) {
+      const trimmedPair = pair.trim();
+      if (trimmedPair.length === 0) {
+        throw new Error(
+          `Invalid ${flagName}: empty entry, expected "key=value"`,
+        );
+      }
+      const eqIdx = trimmedPair.indexOf("=");
+      if (eqIdx === -1) {
+        throw new Error(
+          `Invalid parameter format "${trimmedPair}", expected "key=value"`,
+        );
+      }
+      const key = trimmedPair.slice(0, eqIdx).trim();
+      const valStr = trimmedPair.slice(eqIdx + 1).trim();
+      if (key.length === 0) {
+        throw new Error(
+          `Invalid parameter format "${trimmedPair}", key cannot be empty`,
+        );
+      }
+      if (valStr.length === 0) {
+        throw new Error(
+          `Invalid parameter format "${trimmedPair}", value cannot be empty`,
+        );
+      }
+      if (Object.hasOwn(params, key)) {
+        throw new Error(`Duplicate parameter key "${key}"`);
+      }
+
+      const lower = valStr.toLowerCase();
+      if (lower === "true") {
+        params[key] = true;
+      } else if (lower === "false") {
+        params[key] = false;
+      } else {
+        const num = Number(valStr);
+        params[key] = Number.isFinite(num) ? num : valStr;
+      }
     }
-  }
-  return params;
+    return params;
+  };
 }
 
 type ValidationMode = "before" | "after" | "both";
@@ -155,6 +173,8 @@ export interface BenchmarkArguments {
   dpDefaultClippingRadius?: number;
   // Aggregator
   aggregationConfig: AggregationConfig;
+  // Local training strategy
+  trainingStrategyConfig: TrainingStrategyConfig;
 
   saveLogs: boolean;
   saveModel: boolean;
@@ -164,10 +184,12 @@ export interface BenchmarkArguments {
 
 type BenchmarkUnsafeArguments = Omit<
   BenchmarkArguments,
-  "provider" | "aggregationConfig"
+  "provider" | "aggregationConfig" | "trainingStrategyConfig"
 > & {
   aggregator: AggregationStrategy;
   aggregatorParams?: Record<string, unknown>;
+  trainingStrategy: TrainingStrategyName;
+  trainingParams?: Record<string, unknown>;
   task: string;
   datasetPath?: string;
   validationDatasetPath?: string;
@@ -316,10 +338,26 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
     },
 
     aggregatorParams: {
-      type: parseAggregatorParams,
+      type: parseKeyValueParams("aggregatorParams"),
       typeLabel: "key=value,...",
       description:
         'Aggregator parameters as comma-separated key=value pairs (e.g. "clippingRadius=1.0,beta=0.8"). Supported keys: mean: none; byzantine: clippingRadius (number > 0, default 1.0), maxIterations (int > 0, default 1), beta (number in [0, 1], default 0.9); secure: maxShareValue (int > 0, default 100)',
+      optional: true,
+    },
+
+    // Local training strategy
+    trainingStrategy: {
+      type: parseTrainingStrategy,
+      typeLabel: "standard|fedprox",
+      description: 'Local training strategy ("standard", "fedprox")',
+      defaultValue: "standard",
+    },
+
+    trainingParams: {
+      type: parseKeyValueParams("trainingParams"),
+      typeLabel: "key=value,...",
+      description:
+        'Local training strategy parameters as comma-separated key=value pairs (e.g. "mu=0.05"). Supported keys: standard: none; fedprox: mu (number > 0, default 0.01)',
       optional: true,
     },
 
@@ -389,6 +427,8 @@ if (provider === undefined) {
 const {
   aggregator: cliAggregator,
   aggregatorParams: cliAggregatorParams,
+  trainingStrategy: cliTrainingStrategy,
+  trainingParams: cliTrainingParams,
   ...restUnsafeArgs
 } = unsafeArgs;
 
@@ -406,9 +446,23 @@ const aggregationConfig = aggregationConfigSchema.parse({
   params: { ...existingParams, ...cliAggregatorParams },
 });
 
+// Preserve task defaults for the same training strategy when CLI omits or partially overrides params
+const existingTrainingStrategy =
+  baseTask.trainingInformation.training?.strategy;
+const existingTrainingParams =
+  existingTrainingStrategy?.name === cliTrainingStrategy
+    ? existingTrainingStrategy.params
+    : undefined;
+
+const trainingStrategyConfig = trainingStrategySchema.parse({
+  name: cliTrainingStrategy,
+  params: { ...existingTrainingParams, ...cliTrainingParams },
+});
+
 export const args: BenchmarkArguments = {
   ...restUnsafeArgs,
   aggregationConfig,
+  trainingStrategyConfig,
   provider: {
     async getTask() {
       const task = await provider.getTask();
@@ -422,6 +476,16 @@ export const args: BenchmarkArguments = {
       task.trainingInformation.validationFrequency =
         unsafeArgs.validationFrequency;
       task.trainingInformation.validationMode = unsafeArgs.validationMode;
+
+      if (
+        trainingStrategyConfig.name !== "standard" ||
+        task.trainingInformation.training?.strategy !== undefined
+      ) {
+        task.trainingInformation.training = {
+          ...task.trainingInformation.training,
+          strategy: trainingStrategyConfig,
+        };
+      }
 
       if (unsafeArgs.goldfishLoss) {
         if (
