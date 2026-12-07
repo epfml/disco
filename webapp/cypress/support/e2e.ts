@@ -61,7 +61,7 @@ type BasicKeys =
   | "validationSplit"
   | "tensorBackend"
   | "scheme"
-  | "aggregationStrategy";
+  | "aggregation";
 
 export function basicTask<D extends DataType>(
   dataType: D,
@@ -77,7 +77,7 @@ export function basicTask<D extends DataType>(
       validationSplit: 1,
       tensorBackend: "tfjs",
       scheme: "local",
-      aggregationStrategy: "mean",
+      aggregation: { strategy: "mean" },
       ...info,
     },
     displayInformation: {
