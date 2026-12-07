@@ -40,7 +40,7 @@ This script executes experiments based on a JSON configuration file.
 **Usage:**
 
 ```bash
-python3 run_experiments.py <json_directory>
+python3 run_experiments.py <suite.json> [--jobs N] [--retries N] [--timeout MINUTES] [--seeds S ...]
 ```
 
 ### `visualize_logs.py`
@@ -120,11 +120,25 @@ This directory contains JSON files defining experiment configurations
 Field Descriptions
 
 - `name` (optional): Description of the test suite
+- `seeds` (optional): List of seeds, each experiment is run once per seed (see below)
 - `defaults` (optional): Default parameters applied to all experiments
 - `experiments`: List of experiment configurations
   - `testID` (required): Unique identifier for the experiment
   - `task` (required): Task name to run
   - Other fields: Training parameters
+
+**Seeds**
+
+A suite with `"seeds": [0, 1, 2]` runs each of its experiments once per seed, to measure how stable the results are.
+For each seed, the runner:
+
+- sets `seed`, which initializes the model of the experiment tasks
+- replaces `{seed}` in the text fields, so that `"datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_{seed}/H0"` trains on the partition of that seed
+- adds `_s<seed>` to the `testID`: the results are in `results/<suite>/<testID>_s<seed>`, one folder per run
+
+`--seeds 1 2` runs these seeds instead of the suite's, and also works on a suite without `seeds`. The partitions of each seed are written by
+`python datasets/ES-benchmark/prepare_datasets.py --seeds 0 1 2`; the test sets are the same for every seed.
+See `experiments/es_grid_r125_seeds.json`.
 
 **Important Notes**
 

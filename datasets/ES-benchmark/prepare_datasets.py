@@ -8,14 +8,17 @@ Data:
 Partitions:
   - 10 clients
   - 1,000 samples per client (80% training, 20% validation)
-  - Homogeneity: IID (H0) and label skew with Dir(0.1) (H2)
+  - Homogeneity: IID (H0) and label skew with Dir(0.5) (H1) and Dir(0.1) (H2)
+  - One set of partitions per seed: the seed draws the samples of each client, their order
+    and the class proportions of the label skew. The train and test sets are the same for every seed.
 
 Needs:
   - Raw CIFAR-10 data in datasets/ES-benchmark/raw/cifar10, downloadable from https://cave.cs.toronto.edu/kriz/cifar-10-python.tar.gz
   - Raw CIFAR-100 data in datasets/ES-benchmark/raw/cifar100, downloadable from https://www.cs.toronto.edu/~kriz/cifar-100-python.tar.gz
     (the files of the archive's cifar-100-python/ folder: meta, train, test)
 
-Usage: python prepare_datasets.py [cifar10] [cifar100] [covertype]   (all of them by default)
+Usage: python prepare_datasets.py [cifar10] [cifar100] [covertype] [--seeds 0 1 2]
+  (all the datasets and seed 0 by default; seeds can be added later, the images are written once)
   - Raw Covertype data in datasets/ES-benchmark/raw/covertype, downloadable from https://www.kaggle.com/datasets/aashish31476/covertype-dataset/download?datasetVersionNumber=2
 
 Writes:
@@ -24,25 +27,27 @@ Writes:
         test/                        <i>.png and labels.csv (filename,label)
         train/                       <i>.png and labels.csv (filename,label)
         partitions/
-          H<n>/
-            client_<c>/
-              train.csv             (filename,label)
-              val.csv               (filename,label)
+          seed_<s>/
+            H<n>/
+              client_<c>/
+                train.csv           (filename,label)
+                val.csv             (filename,label)
       covertype/
         train.csv
         test.csv
         partitions/
-          H<n>/
-            standardization.json    (pooled statistics of the clients' training rows, for the test set)
-            client_<c>/
-              train.csv
-              val.csv
+          seed_<s>/
+            H<n>/
+              standardization.json  (pooled statistics of the clients' training rows, for the test set)
+              client_<c>/
+                train.csv
+                val.csv
 """
 
+import argparse
 import csv
 import json
 import pickle
-import sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -54,7 +59,7 @@ CLIENTS = 10
 SAMPLES = 1000
 VALIDATION = 200
 LEVELS = (("H0", False), ("H1", 0.5), ("H2", 0.1))  # (name, alpha for the label skew)
-SEED = 0  # For reproducibility: we shuffle the samples before splitting them into clients
+TEST_SEED = 0  # Covertype has no official test set: it is drawn with this seed, the same for every partition seed
 
 CIFAR10_URL = "https://cave.cs.toronto.edu/kriz/cifar-10-python.tar.gz"
 CIFAR100_URL = "https://www.cs.toronto.edu/~kriz/cifar-100-python.tar.gz"
@@ -77,9 +82,9 @@ COVERTYPE_COLUMNS = [
 ]
 
 
-def split(labels: np.ndarray, label_skew_alpha: float) -> list[np.ndarray]:
+def split(labels: np.ndarray, label_skew_alpha: float, seed: int) -> list[np.ndarray]:
     """Indices of the samples of each client, in the order it trains on them."""
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(seed)
 
     if not label_skew_alpha:
         # Simply shuffle the labels and split in CLIENTS
@@ -145,7 +150,7 @@ CIFAR = {
 }
 
 
-def cifar(name: str) -> None:
+def cifar(name: str, seeds: list[int]) -> None:
     url, meta, names_key, train_files, test_file, labels_key = CIFAR[name]
     raw = raw_folder(name, url)
     names = unpickle(raw / meta)[names_key]
@@ -159,21 +164,25 @@ def cifar(name: str) -> None:
     x = images(np.concatenate([b["data"] for b in batches]))
     y = np.concatenate([b[labels_key] for b in batches])
     out = FOLDER / name
-    write_images(out / "train", x, y, names)
-    write_images(out / "test", images(test["data"]), np.asarray(test[labels_key]), names)
+    # The images are the same for every seed: written once (labels.csv is written last)
+    if not (out / "train" / "labels.csv").exists():
+        write_images(out / "train", x, y, names)
+    if not (out / "test" / "labels.csv").exists():
+        write_images(out / "test", images(test["data"]), np.asarray(test[labels_key]), names)
 
     # client CSVs reference the images of train/ by their path from the client's folder
-    for level, label_skew in LEVELS:
-        clients = split(y, label_skew)
-        for c, idx in enumerate(clients):
-            folder = out / "partitions" / level / f"client_{c}"
-            val, train = idx[:VALIDATION], idx[VALIDATION:]
-            write_labels(folder / "val.csv", [f"../../../train/{i}" for i in val], y[val], names)
-            write_labels(folder / "train.csv", [f"../../../train/{i}" for i in train], y[train], names)
-        print(f"{name} {level}: classes per client {[len(np.unique(y[i])) for i in clients]}")
+    for seed in seeds:
+        for level, label_skew in LEVELS:
+            clients = split(y, label_skew, seed)
+            for c, idx in enumerate(clients):
+                folder = out / "partitions" / f"seed_{seed}" / level / f"client_{c}"
+                val, train = idx[:VALIDATION], idx[VALIDATION:]
+                write_labels(folder / "val.csv", [f"../../../../train/{i}" for i in val], y[val], names)
+                write_labels(folder / "train.csv", [f"../../../../train/{i}" for i in train], y[train], names)
+            print(f"{name} seed {seed} {level}: classes per client {[len(np.unique(y[i])) for i in clients]}")
 
 
-def covertype() -> None:
+def covertype(seeds: list[int]) -> None:
     data = np.loadtxt(raw_folder("covertype", COVERTYPE_URL) / "covtype.data", delimiter=",", dtype=np.int64)
     # covtype.data: 
     #   Initial: 10 numerical columns, 4 wilderness areas and 40 soil types one-hot, cover type
@@ -187,34 +196,46 @@ def covertype() -> None:
         ]
     ).astype(np.int64)
 
-    rows = rows[np.random.default_rng(SEED).permutation(len(rows))] # shuffle the rows with the fixed seed
+    rows = rows[np.random.default_rng(TEST_SEED).permutation(len(rows))] # shuffle the rows with the fixed seed
     test, train = rows[:10_000], rows[10_000:] # split
     out = FOLDER / "covertype"
     write_rows(out / "train.csv", train)
     write_rows(out / "test.csv", test)
 
     # client CSVs hold the full rows
-    for level, label_skew in LEVELS:
-        clients = split(train[:, -1], label_skew)
-        for c, idx in enumerate(clients):
-            folder = out / "partitions" / level / f"client_{c}"
-            write_rows(folder / "val.csv", train[idx[:VALIDATION]])
-            write_rows(folder / "train.csv", train[idx[VALIDATION:]])
+    for seed in seeds:
+        for level, label_skew in LEVELS:
+            partition = out / "partitions" / f"seed_{seed}" / level
+            clients = split(train[:, -1], label_skew, seed)
+            for c, idx in enumerate(clients):
+                folder = partition / f"client_{c}"
+                write_rows(folder / "val.csv", train[idx[:VALIDATION]])
+                write_rows(folder / "train.csv", train[idx[VALIDATION:]])
 
-        # Standardization of the numerical columns pooled over all clients' training rows,
-        # in DISCO's model metadata format (population std, as DISCO), to preprocess the test set
-        numerical = train[np.concatenate([idx[VALIDATION:] for idx in clients]), :10]
-        stats = {
-            "means": dict(zip(COVERTYPE_COLUMNS[:10], numerical.mean(0).tolist())),
-            "stds": dict(zip(COVERTYPE_COLUMNS[:10], numerical.std(0).tolist())),
-        }
-        with open(out / "partitions" / level / "standardization.json", "w") as f:
-            json.dump({"tabularStandardization": stats}, f, indent=2)
-        print(f"covertype {level}: lodgepole pine share per client {[round(float(train[i, -1].mean()), 2) for i in clients]}")
+            # Standardization of the numerical columns pooled over all clients' training rows,
+            # in DISCO's model metadata format (population std, as DISCO), to preprocess the test set
+            numerical = train[np.concatenate([idx[VALIDATION:] for idx in clients]), :10]
+            stats = {
+                "means": dict(zip(COVERTYPE_COLUMNS[:10], numerical.mean(0).tolist())),
+                "stds": dict(zip(COVERTYPE_COLUMNS[:10], numerical.std(0).tolist())),
+            }
+            with open(partition / "standardization.json", "w") as f:
+                json.dump({"tabularStandardization": stats}, f, indent=2)
+            print(f"covertype seed {seed} {level}: lodgepole pine share per client {[round(float(train[i, -1].mean()), 2) for i in clients]}")
 
 
-DATASETS = {"cifar10": lambda: cifar("cifar10"), "cifar100": lambda: cifar("cifar100"), "covertype": covertype}
+DATASETS = {
+    "cifar10": lambda seeds: cifar("cifar10", seeds),
+    "cifar100": lambda seeds: cifar("cifar100", seeds),
+    "covertype": covertype,
+}
 
 if __name__ == "__main__":
-    for dataset in sys.argv[1:] or DATASETS:
-        DATASETS[dataset]()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("datasets", nargs="*", help=f"datasets to prepare among {', '.join(DATASETS)} (default: all)")
+    parser.add_argument("--seeds", type=int, nargs="+", default=[0], help="seeds of the partitions to write (default: 0)")
+    args = parser.parse_args()
+    if unknown := set(args.datasets) - set(DATASETS):
+        parser.error(f"unknown datasets: {', '.join(sorted(unknown))}")
+    for dataset in args.datasets or DATASETS:
+        DATASETS[dataset](args.seeds)
