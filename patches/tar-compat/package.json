@@ -1,0 +1,10 @@
+{
+  "name": "tar-compat",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "index.js",
+  "dependencies": {
+    "tar": "8.1.0"
+  }
+}
