@@ -339,40 +339,67 @@
         <IconCard>
           <template #title> Training </template>
 
-          <div class="flex flex-row flex-wrap">
-            <FormLabel label="Epochs" type="required">
-              <FormField
-                name="trainingInformation.epochs"
-                placeholder="30"
-                as="input"
-                type="number"
-                min="1"
-              />
-            </FormLabel>
+          <div class="flex flex-col">
+            <div class="flex flex-row flex-wrap">
+              <FormLabel label="Epochs" type="required">
+                <FormField
+                  name="trainingInformation.epochs"
+                  placeholder="30"
+                  as="input"
+                  type="number"
+                  min="1"
+                />
+              </FormLabel>
 
-            <FormLabel label="Batch size" type="required">
-              <FormField
-                name="trainingInformation.batchSize"
-                placeholder="10"
-                as="input"
-                type="number"
-                min="1"
-              />
-            </FormLabel>
+              <FormLabel label="Batch size" type="required">
+                <FormField
+                  name="trainingInformation.batchSize"
+                  placeholder="10"
+                  as="input"
+                  type="number"
+                  min="1"
+                />
+              </FormLabel>
 
-            <FormLabel
-              label="Fraction of dataset used for validation"
-              type="required"
-            >
+              <FormLabel
+                label="Fraction of dataset used for validation"
+                type="required"
+              >
+                <FormField
+                  name="trainingInformation.validationSplit"
+                  placeholder="0.1"
+                  as="input"
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  max="1"
+                />
+              </FormLabel>
+            </div>
+
+            <FormLabel label="Local training strategy">
               <FormField
-                name="trainingInformation.validationSplit"
-                placeholder="0.1"
-                as="input"
-                type="number"
-                min="0"
-                step="0.1"
-                max="1"
-              />
+                v-model="trainingStrategy"
+                name="trainingInformation.training.strategy.name"
+                as="select"
+              >
+                <option value="standard">Standard</option>
+                <option value="fedprox">FedProx</option>
+              </FormField>
+
+              <!-- FedProx Parameters -->
+              <div v-if="trainingStrategy === 'fedprox'" class="flex flex-col">
+                <FormLabel label="Proximal term coefficient (μ)">
+                  <FormField
+                    name="trainingInformation.training.strategy.params.mu"
+                    placeholder="0.01"
+                    as="input"
+                    type="number"
+                    min="0"
+                    step="any"
+                  />
+                </FormLabel>
+              </div>
             </FormLabel>
           </div>
         </IconCard>
@@ -753,6 +780,7 @@ import {
   type AggregationStrategy,
   type DataType,
   type Network,
+  type TrainingStrategyName,
 } from "@epfml/discojs";
 
 import { useToaster } from "@/composables/toaster";
@@ -775,6 +803,7 @@ const { tasks } = storeToRefs(useTasksStore());
 const dataType = ref<DataType>("image");
 const scheme = ref<Network>("federated");
 const aggregationStrategy = ref<AggregationStrategy>("mean");
+const trainingStrategy = ref<TrainingStrategyName>("standard");
 const differentialPrivacy = ref(false);
 
 const form = useTemplateRef("form");
@@ -812,6 +841,14 @@ watch(aggregationStrategy, () => {
   form.value.setFieldValue("trainingInformation.aggregation.params", undefined);
 });
 
+watch(trainingStrategy, () => {
+  if (form.value === null) return;
+  form.value.setFieldValue(
+    "trainingInformation.training.strategy.params",
+    undefined,
+  );
+});
+
 // warn user on page content loss
 window.onbeforeunload = (event) => {
   if (form.value === null || form.value.meta.dirty === false) return;
@@ -839,6 +876,17 @@ const precommunicationSchema = z
   .optional()
   .transform((o) => (o?.privacy === undefined ? undefined : o));
 
+function cleanEmptyParams(
+  params: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(params).map(([k, v]) => [
+      k,
+      v === "" || (typeof v === "number" && Number.isNaN(v)) ? undefined : v,
+    ]),
+  );
+}
+
 function preprocessAggregation<T extends z.ZodType>(target: T) {
   return z.preprocess((val) => {
     if (typeof val !== "object" || val === null) return val;
@@ -847,19 +895,40 @@ function preprocessAggregation<T extends z.ZodType>(target: T) {
       return { strategy: "mean" };
     }
     if (typeof obj.params === "object" && obj.params !== null) {
-      const cleanedParams = Object.fromEntries(
-        Object.entries(obj.params as Record<string, unknown>).map(([k, v]) => [
-          k,
-          v === "" || (typeof v === "number" && Number.isNaN(v))
-            ? undefined
-            : v,
-        ]),
-      );
-      return { ...obj, params: cleanedParams };
+      return {
+        ...obj,
+        params: cleanEmptyParams(obj.params as Record<string, unknown>),
+      };
     }
     return val;
   }, target);
 }
+
+const trainingConfigFormSchema = z.preprocess((val) => {
+  if (typeof val !== "object" || val === null) return val;
+  const obj = val as {
+    strategy?: unknown;
+    learningRate?: unknown;
+    goldfishLoss?: unknown;
+  };
+  if (typeof obj.strategy !== "object" || obj.strategy === null) return val;
+  const strategy = obj.strategy as { name?: unknown; params?: unknown };
+  if (strategy.name === "standard") {
+    return Object.fromEntries(
+      Object.entries(obj).filter(([k]) => k !== "strategy"),
+    );
+  }
+  if (typeof strategy.params === "object" && strategy.params !== null) {
+    return {
+      ...obj,
+      strategy: {
+        ...strategy,
+        params: cleanEmptyParams(strategy.params as Record<string, unknown>),
+      },
+    };
+  }
+  return val;
+}, TrainingInformation.baseSchema.shape.training);
 
 const trainingInformationNetworks = z.union([
   z.object({
@@ -960,6 +1029,7 @@ const schema = z
     ...Task.baseSchema.shape,
     trainingInformation: z.object({
       ...TrainingInformation.baseSchema.shape,
+      training: trainingConfigFormSchema,
       tensorBackend: z.literal("tfjs").default("tfjs"),
     }),
   })
