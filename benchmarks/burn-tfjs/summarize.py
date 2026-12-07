@@ -2,7 +2,7 @@
 import json, statistics, sys
 
 rows = [json.loads(l) for f in sys.argv[1:] for l in open(f) if l.strip()]
-order = ["tfjs-webgl", "burn-cpu", "burn-webgpu", "native-cpu1", "native-cpu8", "native-metal"]
+order = ["tfjs-webgl", "burn-cpu", "burn-webgpu", "node-wasm", "native-cpu1", "native-cpu8", "native-metal"]
 groups = {}
 for r in rows:
     if r.get("error"):

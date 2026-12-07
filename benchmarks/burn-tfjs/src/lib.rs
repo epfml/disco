@@ -190,6 +190,20 @@ mod web {
     use super::*;
     use wasm_bindgen::prelude::*;
 
+    unsafe extern "C" {
+        fn __wasm_call_ctors();
+    }
+
+    /// Runs the static constructors (CubeCL registers ~5k through `inventory`) once at load.
+    /// Calling `__wasm_call_ctors` from an export stops wasm-ld from treating the module as a
+    /// "command" and re-running every constructor at the top of every export, including the
+    /// `__externref_table_alloc` that wasm-bindgen calls for each WebGPU object.
+    /// See https://docs.rs/inventory/0.3.25/inventory/#webassembly-and-constructors
+    #[wasm_bindgen(start)]
+    fn start() {
+        unsafe { __wasm_call_ctors() }
+    }
+
     #[wasm_bindgen]
     pub struct WebTrainer {
         trainer: Trainer,
