@@ -1,17 +1,24 @@
 """
-Pick the learning rate of each task from a learning-rate sweep (e.g. results/es_lr_r50)
+Pick the learning rate of each task from a learning-rate sweep (e.g. results/es_lr_r75)
 
 Score of a run: the best validation accuracy of the global model over the rounds, after smoothing
 (postAggregationValidationAccuracy, averaged over the clients and weighted by their validation samples,
 smoothed as in the analysis notebooks: exponential moving average with weight ALPHA on the new value).
 The test set is never used.
 
-Per task (dataset and model), the learning rates whose score is within TOLERANCE of the best are tied,
-and the smallest of them is picked, as it trains the most stably.
+A sweep over seeds (results/<suite>/<testID>_s<seed>) is averaged per task and learning rate:
+the score of a learning rate is the mean of the scores of its seeds, its rounds (peak, plateau) their medians.
+
+Per task (dataset and model), the learning rates whose score is within TOLERANCE of the best are tied.
+Among them, those that plateau within the rounds are kept: the smoothed accuracy first comes within TOLERANCE
+of its peak at least PATIENCE rounds before the last, so that it gains less than TOLERANCE over these rounds
+and a patience rule up to PATIENCE can fire. The round of the peak itself is not used: on a flat and noisy curve it falls anywhere.
+The smallest of them is picked, as it trains the most stably.
+If no tied learning rate plateaus, the smallest tied one is picked and flagged: the rounds are too few.
 A pick at the smallest or largest learning rate of the grid is flagged: the optimum may lie outside it.
 
-Usage: python pick_lr.py [experiment] [--alpha 0.5] [--tolerance 0.01] [--out picked.json]
-  experiment: a folder of results/ (default es_lr_r50) or a path
+Usage: python pick_lr.py [experiment] [--alpha 0.5] [--tolerance 0.01] [--patience 15] [--out picked.json]
+  experiment: a folder of results/ (default es_lr_r75) or a path
 """
 
 import argparse
@@ -30,8 +37,9 @@ from runs import load_run  # noqa: E402
 RESULTS = HERE.parents[3] / "results"
 
 
-def score_runs(folder: Path, alpha: float) -> pd.DataFrame:
-    """One row per run: task, learning rate, score and round of the smoothed peak, last validation accuracy"""
+def score_runs(folder: Path, alpha: float, tolerance: float) -> pd.DataFrame:
+    """One row per run: task, learning rate, seed, score and round of the smoothed peak,
+    plateau round (the first within `tolerance` of the peak), last validation accuracy"""
     rows = []
     for run_folder in sorted(p for p in folder.iterdir() if p.is_dir()):
         try:
@@ -39,10 +47,12 @@ def score_runs(folder: Path, alpha: float) -> pd.DataFrame:
         except (FileNotFoundError, ValueError) as error:
             print(f"skipped {run_folder.name}: {error}")
             continue
-        # Interrupted runs have no args: read the task and learning rate from the test ID <task>_H0_lr<lr>_r50
+        # Interrupted runs have no args: read the task, learning rate and seed from the test ID <task>_H0_lr<lr>_r75_s<seed>
         match = re.match(r"(.+?)_H\d+_lr([0-9.e+-]+)_", run_folder.name)
+        seed_match = re.search(r"_s(\d+)$", run_folder.name)
         task = run.args.get("task") or (match and match.group(1))
         lr = run.args.get("learningRate") or (match and float(match.group(2)))
+        seed = run.args.get("seed", seed_match and int(seed_match.group(1)))
         if task is None or lr is None:
             print(f"skipped {run_folder.name}: task or learning rate unknown")
             continue
@@ -54,35 +64,63 @@ def score_runs(folder: Path, alpha: float) -> pd.DataFrame:
         rows.append({
             "task": task,
             "lr": float(lr),
+            "seed": 0 if seed is None else int(seed),  # a sweep without seeds is one seed
             "score": smoothed.max(),
             "peak_round": int(smoothed.idxmax()),
+            "plateau_round": int(smoothed.index[smoothed >= smoothed.max() - tolerance][0]),
             "rounds": len(accuracy),
             "final": accuracy.iloc[-1],
             "complete": run.complete,
         })
     if not rows:
         sys.exit(f"no run to score in {folder}")
-    return pd.DataFrame(rows).sort_values(["task", "lr"], ignore_index=True)
+    return pd.DataFrame(rows).sort_values(["task", "lr", "seed"], ignore_index=True)
 
 
-def pick(runs: pd.DataFrame, tolerance: float) -> pd.DataFrame:
-    """One row per task: picked learning rate, best score, tied learning rates and warnings"""
+def average(runs: pd.DataFrame, patience: int) -> pd.DataFrame:
+    """
+    One row per task and learning rate, over its seeds: number of seeds, mean and standard deviation of the score,
+    median peak and plateau rounds, rounds, mean last validation accuracy, whether every seed finished
+    and whether the learning rate plateaus: its plateau round is at least `patience` rounds before the last
+    """
+    rates = runs.groupby(["task", "lr"], sort=False).agg(
+        seeds=("seed", "nunique"),
+        score=("score", "mean"),
+        std=("score", "std"),  # NaN with one seed
+        peak_round=("peak_round", "median"),
+        plateau_round=("plateau_round", "median"),
+        rounds=("rounds", "max"),
+        final=("final", "mean"),
+        complete=("complete", "all"),
+    ).reset_index()
+    rates["plateau"] = rates["plateau_round"] + patience <= rates["rounds"] - 1  # rounds are numbered from 0
+    return rates
+
+
+def pick(rates: pd.DataFrame, tolerance: float, patience: int) -> pd.DataFrame:
+    """One row per task: picked learning rate, its score, best score, tied learning rates and warnings"""
     rows = []
-    for task, df in runs.groupby("task", sort=False):
-        done = df[df["complete"]]
+    for task, df in rates.groupby("task", sort=False):
+        # a learning rate counts once all its seeds finished, with as many seeds as the others
+        done = df[df["complete"] & (df["seeds"] == df["seeds"].max())]
         warnings = []
         if len(done) < len(df):
-            warnings.append(f"not finished: lr {', '.join(f'{lr:g}' for lr in df.loc[~df['complete'], 'lr'])}")
+            warnings.append(f"not finished or seeds missing: lr {', '.join(f'{lr:g}' for lr in df.loc[~df.index.isin(done.index), 'lr'])}")
         if done.empty:
             rows.append({"task": task, "lr": None, "score": None, "best": None, "tied": "", "warnings": "; ".join(warnings)})
             continue
         best = done["score"].max()
         tied = done[done["score"] >= best - tolerance]
-        lr = tied["lr"].min()
+        plateaued = tied[tied["plateau"]]
+        if plateaued.empty:
+            warnings.append(f"no tied lr plateaus by round {int(done['rounds'].max() - 1 - patience)}: train for more rounds")
+        lr = (tied if plateaued.empty else plateaued)["lr"].min()
         if lr == df["lr"].min():
             warnings.append("smallest lr of the grid: try a smaller one")
         if done.loc[done["score"].idxmax(), "lr"] == df["lr"].max():
             warnings.append("best score at the largest lr of the grid: try a larger one")
+        if tied["std"].max() > tolerance:  # False with one seed (NaN)
+            warnings.append(f"scores of the seeds spread more than the tolerance (std up to {tied['std'].max():.2g})")
         rows.append({
             "task": task,
             "lr": lr,
@@ -96,27 +134,33 @@ def pick(runs: pd.DataFrame, tolerance: float) -> pd.DataFrame:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("experiment", nargs="?", default="es_lr_r50")
+    parser.add_argument("experiment", nargs="?", default="es_lr_r75")
     parser.add_argument("--alpha", type=float, default=0.5, help="weight of the new value in the smoothing, 1: no smoothing (default 0.5)")
-    parser.add_argument("--tolerance", type=float, default=0.01, help="accuracy within which learning rates are tied (default 0.01: 1 point)")
+    parser.add_argument("--tolerance", type=float, default=0.01, help="accuracy within which learning rates are tied, and within which of its peak a run has plateaued (default 0.01: 1 point)")
+    parser.add_argument("--patience", type=int, default=15,
+                        help="rounds a learning rate must stay within the tolerance of its peak to plateau: the largest patience replayed by the analysis notebooks, 0: no filter (default 15)")
     parser.add_argument("--out", type=Path, help="write the picked learning rate of each task to this JSON file")
     args = parser.parse_args()
 
     folder = Path(args.experiment).expanduser()
     folder = folder if folder.is_absolute() or folder.exists() else RESULTS / args.experiment
-    runs = score_runs(folder, args.alpha)
-    picks = pick(runs, args.tolerance)
+    if not folder.is_dir():
+        sys.exit(f"{folder} not found: run the sweep first (python run_experiments.py experiments/{folder.name}.json)")
+    runs = score_runs(folder, args.alpha, args.tolerance)
+    rates = average(runs, args.patience)
+    picks = pick(rates, args.tolerance, args.patience)
 
     pd.set_option("display.width", 200)
-    pd.set_option("display.max_colwidth", 80)
-    print(f"\nRuns of {folder} (score: best smoothed validation accuracy of the global model)\n")
-    for task, df in runs.groupby("task", sort=False):
+    pd.set_option("display.max_colwidth", 120)
+    print(f"\nLearning rates of {folder} (score: best smoothed validation accuracy of the global model, mean over the seeds;"
+          f" plateau: within {args.tolerance:g} of the peak at least {args.patience} rounds before the last)\n")
+    for task, df in rates.groupby("task", sort=False):
         lr = picks.set_index("task").loc[task, "lr"]
         table = df.drop(columns="task").assign(picked=df["lr"].eq(lr).map({True: "<-", False: ""}))
         print(task)
-        print(table.to_string(index=False, float_format=lambda x: f"{x:.4g}"), "\n")
+        print(table.to_string(index=False, float_format=lambda x: f"{x:.4g}", na_rep="-"), "\n")
 
-    print(f"Picked learning rates (smallest within {args.tolerance:g} of the best score)\n")
+    print(f"Picked learning rates (smallest that plateaus within {args.tolerance:g} of the best score)\n")
     print(picks.to_string(index=False, float_format=lambda x: f"{x:.4g}", na_rep="-"))
 
     if args.out:

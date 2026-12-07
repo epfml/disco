@@ -87,9 +87,10 @@ Runs without the outputs above are skipped.
 
 ### `early-stopping/pick_lr.py`
 
-Picks the learning rate of each task from a learning-rate sweep: `python pick_lr.py [experiment]` (default `es_lr_r50`).
-A run scores the best smoothed validation accuracy of the global model over the rounds (the test set is never used).
-Learning rates within `--tolerance` (default 1 point) of the best are tied and the smallest is picked; a pick at the edge of the grid is flagged.
+Picks the learning rate of each task from a learning-rate sweep: `python pick_lr.py [experiment]` (default `es_lr_r75`, the sweep of `experiments/es_lr_r75.json`: H0, 75 rounds, seeds 0, 1 and 2).
+A run scores the best smoothed validation accuracy of the global model over the rounds (the test set is never used), and a learning rate scores the mean over its seeds.
+Learning rates within `--tolerance` (default 1 point) of the best are tied. Among them, those that plateau are kept: the smoothed accuracy first comes within the tolerance of its peak at least `--patience` rounds (default 15, the largest patience replayed by the notebooks) before the last, so that the patience rules can fire. The smallest is picked.
+A pick is flagged when no tied learning rate plateaus (the smallest tied one is then picked: the rounds are too few), when it is at the edge of the grid, and when the scores of the seeds spread more than the tolerance.
 `--out picked.json` writes the picked learning rate of each task.
 
 ### `experiment/` Directory
