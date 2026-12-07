@@ -1,5 +1,4 @@
 import { List } from "immutable";
-import * as tf from "@tensorflow/tfjs";
 
 import type { TensorLike } from "#weights/weights_container";
 import { WeightsContainer } from "#weights/weights_container";
@@ -38,7 +37,7 @@ function parseWeights(
  */
 function reduce(
   weights: Iterable<WeightsLike | WeightsContainer>,
-  fn: (a: tf.Tensor, b: tf.Tensor) => tf.Tensor,
+  fn: (a: WeightsContainer, b: WeightsContainer) => WeightsContainer,
 ): WeightsContainer {
   const ws = parseWeights(weights);
 
@@ -48,7 +47,7 @@ function reduce(
   let acc = first.clone();
   try {
     for (const operand of ws.rest()) {
-      const next = acc.mapWith(operand, fn);
+      const next = fn(acc, operand);
       acc.dispose();
       acc = next;
     }
@@ -68,7 +67,7 @@ function reduce(
 export function sum(
   weights: Iterable<WeightsLike | WeightsContainer>,
 ): WeightsContainer {
-  return reduce(weights, tf.add);
+  return reduce(weights, (a, b) => a.add(b));
 }
 
 /**
@@ -78,7 +77,7 @@ export function sum(
 export function diff(
   weights: Iterable<WeightsLike | WeightsContainer>,
 ): WeightsContainer {
-  return reduce(weights, tf.sub);
+  return reduce(weights, (a, b) => a.sub(b));
 }
 
 /**
@@ -90,10 +89,10 @@ export function avg(
   weights: Iterable<WeightsLike | WeightsContainer>,
 ): WeightsContainer {
   const ws = parseWeights(weights);
-  const summed = reduce(ws, tf.add);
+  const summed = sum(ws);
 
   try {
-    return summed.map((weight) => weight.div(ws.size));
+    return summed.mul(1 / ws.size);
   } finally {
     summed.dispose();
   }

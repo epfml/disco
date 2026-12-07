@@ -1,8 +1,8 @@
 import { List, Map } from "immutable";
-import * as tf from "@tensorflow/tfjs";
 
 import type { NodeID } from "#client/types";
-import { avg, WeightsContainer } from "#weights/index";
+import type { WeightsContainer } from "#weights/index";
+import { avg } from "#weights/index";
 
 import { AggregationStep } from "#aggregator/aggregator";
 import type { ThresholdType } from "#aggregator/multiround";
@@ -160,9 +160,11 @@ export class ByzantineRobustAggregator extends MultiRoundAggregator {
         return;
       }
       // update momentum with an exponential moving average starting round 2
-      const momentum = update.mapWith(prevMomentum, (g, m) =>
-        tf.tidy(() => g.mul(1 - this.beta).add(m.mul(this.beta))),
-      );
+      const updateScaled = update.mul(1 - this.beta);
+      const prevScaled = prevMomentum.mul(this.beta);
+      const momentum = updateScaled.add(prevScaled);
+      updateScaled.dispose();
+      prevScaled.dispose();
       update.dispose();
       prevMomentum.dispose();
       this.historyMomentums = this.historyMomentums.set(nodeId, momentum);
@@ -174,8 +176,7 @@ export class ByzantineRobustAggregator extends MultiRoundAggregator {
     });
 
     // Step 2: Centered Clipping of the momentums around the previous aggregated momentum
-    const center =
-      this.prevAggregateMomentum ?? reference.map((w) => tf.zerosLike(w));
+    const center = this.prevAggregateMomentum ?? reference.zerosLike();
     // CC on momentums with center set to last round's value
     const aggregateMomentum = this.centeredClipping(momentums, center); // v^t = CC(m^t)
     if (center !== this.prevAggregateMomentum) center.dispose();
@@ -205,20 +206,16 @@ export class ByzantineRobustAggregator extends MultiRoundAggregator {
     for (let l = 0; l < this.maxIterations; l++) {
       // Clip one point at a time so that the unclipped diff is freed
       // right away rather than keeping all of them alive until the end
-      const clippedDiffs = points.map(
-        (m) =>
-          new WeightsContainer(
-            tf.tidy(() => {
-              const diff = m.sub(v);
-              const safeNorm = tf.maximum(euclideanNorm(diff), 1e-12);
-              const scale = tf.minimum(
-                1,
-                tf.div(this.clippingRadius, safeNorm),
-              );
-              return diff.mul(scale).weights;
-            }),
-          ),
-      );
+      const clippedDiffs = points.map((m) => {
+        const diff = m.sub(v);
+        const safeNorm = Math.max(diff.norm(), 1e-12);
+        const scale = Math.min(1, this.clippingRadius / safeNorm);
+        try {
+          return diff.mul(scale);
+        } finally {
+          diff.dispose();
+        }
+      });
 
       const avgClip = avg(clippedDiffs);
       clippedDiffs.forEach((d) => d.dispose());
@@ -254,13 +251,4 @@ export class ByzantineRobustAggregator extends MultiRoundAggregator {
     // Communicate our local weights to every other node, be it a peer or a server
     return this.nodes.toMap().map(() => weights.clone());
   }
-}
-
-function euclideanNorm(w: WeightsContainer): tf.Scalar {
-  // Computes the Euclidean (L2) norm of all tensors in a WeightsContainer by summing the squares of their elements and taking the square root.
-  return tf.tidy(() => {
-    const squaredSums = w.weights.map((t) => tf.sum(tf.square(t)));
-    const total = tf.addN(squaredSums);
-    return tf.sqrt(total) as tf.Scalar;
-  });
 }

@@ -1,4 +1,3 @@
-import * as tf from "@tensorflow/tfjs";
 import { List, Repeat } from "immutable";
 
 import type { Model } from "#models/index";
@@ -8,7 +7,7 @@ import type { Task } from "#task/index";
 import { parseAggregationConfig } from "#task/index";
 
 import type { BatchLogs, EpochLogs, ValidationMetrics } from "#models/index";
-import { WeightsContainer } from "#weights/index";
+import type { WeightsContainer } from "#weights/index";
 import type { Client } from "#client/index";
 
 import * as async_iterator from "#utils/async_iterator";
@@ -189,9 +188,7 @@ export class Trainer<D extends DataType, N extends Network> {
       ) {
         // Store the clean weight before starting the communication
         this.#previousRoundWeights?.dispose();
-        this.#previousRoundWeights = new WeightsContainer(
-          (await this.model.getWeights()).weights.map((t) => t.clone()),
-        );
+        this.#previousRoundWeights = (await this.model.getWeights()).clone();
       }
 
       const roundValidationDataset = this.#shouldValidateRound(round)
@@ -248,9 +245,7 @@ export class Trainer<D extends DataType, N extends Network> {
           this.#bftClippingRadius !== undefined
         ) {
           this.#previousRoundWeights?.dispose();
-          this.#previousRoundWeights = new WeightsContainer(
-            (await this.model.getWeights()).weights.map((t) => t.clone()),
-          );
+          this.#previousRoundWeights = (await this.model.getWeights()).clone();
         }
 
         let firstBatch: Batched<DataFormat.ModelEncoded[D]> | undefined =
@@ -432,18 +427,15 @@ export class Trainer<D extends DataType, N extends Network> {
         const previousRoundWeights = this.#previousRoundWeights;
         const roundUpdate = roundWeights.sub(previousRoundWeights);
         try {
-          const updateNorm = await Promise.all(
-            roundUpdate.weights.map(privacy.frobeniusNorm),
-          );
           this.#weightNormHistory = appendWeightHistory(
             this.#weightNormHistory,
-            updateNorm,
+            roundUpdate.norms(),
           );
         } finally {
           roundUpdate.dispose();
         }
 
-        const privateRoundWeights = await applyOptimalPrivacy(
+        const privateRoundWeights = applyOptimalPrivacy(
           previousRoundWeights,
           roundWeights,
           this.#privacy,
@@ -480,7 +472,7 @@ export class Trainer<D extends DataType, N extends Network> {
 }
 
 /** ALDP-FL implementation */
-async function applyOptimalPrivacy(
+function applyOptimalPrivacy(
   previous: WeightsContainer | undefined,
   current: WeightsContainer,
   options:
@@ -495,7 +487,7 @@ async function applyOptimalPrivacy(
   weightNormHistory: WeightNormHistory,
   totalRound: number,
   bftClippingRadius?: number,
-): Promise<WeightsContainer> {
+): WeightsContainer {
   let ret = current;
   const dpOptions = options?.differentialPrivacy;
 
@@ -531,12 +523,11 @@ async function applyOptimalPrivacy(
       sigmaMax: Math.max(...sigmas),
     });
 
-    const previousEpochWeights =
-      previous ?? current.map((w) => tf.zerosLike(w));
+    const previousEpochWeights = previous ?? current.zerosLike();
     try {
       const weightsProgress = current.sub(previousEpochWeights);
       try {
-        const noisyProgress = await privacy.addOptimalNoise(
+        const noisyProgress = privacy.addOptimalNoise(
           weightsProgress,
           epsilon,
           delta,
@@ -557,12 +548,11 @@ async function applyOptimalPrivacy(
   // Clipping radius for BFT if DP didn't already clip
   else if (bftClippingRadius !== undefined) {
     // might need to change the variable name
-    const previousRoundWeights =
-      previous ?? current.map((w) => tf.zerosLike(w));
+    const previousRoundWeights = previous ?? current.zerosLike();
     try {
       const weightsProgress = current.sub(previousRoundWeights);
       try {
-        const clippedProgress = await privacy.clipNorm(
+        const clippedProgress = privacy.clipNorm(
           weightsProgress,
           Repeat(bftClippingRadius)
             .take(weightsProgress.weights.length)

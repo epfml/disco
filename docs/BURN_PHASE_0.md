@@ -22,7 +22,7 @@ Breakdown of [Phase 0](./BURN_TRANSITION.md#phase-0-decouple-weights-from-tfjs):
 ## Steps
 
 1. **Read weights asynchronously.** `get weights()` becomes `getWeights(): Promise<WeightsContainer>`, because copying weights off the GPU is asynchronous in the browser, for TF.js on WebGL and for Burn on WebGPU. The setter becomes `setWeights(ws)` and stays synchronous: a setter without its getter would still type-check on read but return `undefined`. Callers: the trainer, `disco.ts`, both clients, the server's `training_router.ts`.
-2. **Route all weight math through `WeightsContainer`.** Add the methods callers lack (per-layer and total norms, `zerosLike`, a container from shapes and random values), so that only the container imports TF.js. Privacy noise and secure-aggregation shares come from `crypto.getRandomValues`, which also fixes the non-cryptographic noise used today.
+2. **Route all weight math through `WeightsContainer`.** Add the methods callers lack: `norms()` per layer and `norm()` in total, `zerosLike()`, `generateLike()` to build a container of the same shapes from given values, and per-layer factors in `mul()`, which no longer takes a tensor. Only the container imports TF.js. Privacy noise and secure-aggregation shares come from `crypto.getRandomValues` (`utils/random.ts`), which also fixes the non-cryptographic noise used today. See [the trade-offs](#step-2-trade-offs) until step 3 lands.
 3. **Store weights as `{ shape, data: Float32Array }`.** The container uses plain loops and the weight serializer drops TF.js. `tfjs.ts` and `gpt.ts` convert at the boundary and dispose of the tensors they build to set weights.
 4. **Remove the memory bookkeeping.** Plain arrays need no `dispose()`, `tf.tidy` or `try/finally` around weights (about 48 `dispose` calls in the aggregators alone), nor the ~40 `tf.memory()` leak checks in 9 test files.
 5. **Enforce, measure, document.** An ESLint `no-restricted-imports` rule forbids `@tensorflow/*` in `weights/`, `aggregator/`, `privacy.ts` and `serialization/weights.ts`. Update [DISCOJS.md](./DISCOJS.md) (`WeightsContainer`, memory management) and [PRIVACY.md](./PRIVACY.md) (random source).
@@ -58,8 +58,15 @@ Plain arrays are about 2× faster on GPT sizes and 10× on small models: with tf
 
 - **One extra GPU readback per round** when privacy or Byzantine clipping is on: the trainer's copy of the previous round's weights moves to the CPU. It's included in the browser clip + noise timings.
 
+### Step 2 trade-offs
+
+- **Blocking norm readback until step 3.** `aggregate()` is synchronous, so `norms()` reads values back with `dataSync()`. On WebGL this blocks the training worker, not the UI, where privacy clipping used the async `data()` before. The Byzantine aggregator now reads its norm back at every Centered Clipping iteration instead of keeping it on the GPU. Once weights are plain arrays, there is no readback left.
+- **Clipping scales in float64.** Norms and clipping factors are computed in JavaScript rather than in float32 tensors, so results can differ in the last bits. No existing test needed a wider margin.
+- **Bounded Gaussian noise.** Box–Muller over 32-bit uniforms caps noise samples at about 6.7σ, beyond which a normal variable falls with probability about 3·10⁻¹¹.
+- **Uniform shares lose their seed.** Each share value is drawn from the cryptographic source instead of `tf.randomUniform` seeded with 47 random bits.
+
 ## Open points
 
-- **Numerical tolerances.** The math moves from float32 in TF.js to float64 in JavaScript, stored as float32. Byzantine and percentile-clipping tests may need margins.
-- **Testing random behaviour.** A cryptographic source can't be seeded: tests either check statistics or inject a test-only source.
+- **Numerical tolerances.** The math moves from float32 in TF.js to float64 in JavaScript, stored as float32. Step 2 already does so for norms and clipping factors without wider margins; step 3 moves the remaining arithmetic.
+- **Testing random behaviour.** A cryptographic source can't be seeded, so tests check statistics: the mean and standard deviation of 10⁴ to 10⁵ samples, within bounds about 5 standard errors wide.
 - **GPT memory.** Weights copied to the CPU each round add memory, to check on the larger GPT models.

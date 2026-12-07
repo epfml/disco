@@ -134,4 +134,60 @@ describe("weights container", () => {
     b.dispose();
     expected.dispose();
   });
+
+  it("computes per-weight and total norms", async () => {
+    const weights = WeightsContainer.of([3, 4], [0, 12]);
+
+    assert.deepEqual(weights.norms(), [5, 12]);
+    assert.equal(weights.norm(), 13);
+    assert.deepEqual(WeightsContainer.of().norms(), []);
+
+    const before = tf.memory().numTensors;
+    weights.norm();
+    assert.equal(tf.memory().numTensors, before);
+    assert.isTrue(await weights.equals(WeightsContainer.of([3, 4], [0, 12])));
+
+    weights.dispose();
+  });
+
+  it("multiplies by one factor per weight", async () => {
+    const weights = WeightsContainer.of([1, 2], [3]);
+
+    const scaled = weights.mul([2, -1]);
+    assert.isTrue(await scaled.equals(WeightsContainer.of([2, 4], [-3])));
+    assert.throws(() => weights.mul([2]), /length mismatch/);
+
+    scaled.dispose();
+    weights.dispose();
+  });
+
+  it("generates weights of the same shapes", () => {
+    const weights = new WeightsContainer([tf.ones([2, 3]), tf.ones([4])]);
+
+    const zeros = weights.zerosLike();
+    assert.deepEqual(
+      zeros.weights.map((w) => w.shape),
+      [[2, 3], [4]],
+    );
+    assert.equal(zeros.norm(), 0);
+
+    const generated = weights.generateLike((size, i) =>
+      new Float32Array(size).fill(i + 1),
+    );
+    assert.deepEqual(
+      generated.weights.map((w) => Array.from(w.dataSync())),
+      [
+        [1, 1, 1, 1, 1, 1],
+        [2, 2, 2, 2],
+      ],
+    );
+    assert.throws(
+      () => weights.generateLike(() => new Float32Array(1)),
+      /length mismatch/,
+    );
+
+    zeros.dispose();
+    generated.dispose();
+    weights.dispose();
+  });
 });

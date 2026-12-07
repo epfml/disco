@@ -1,5 +1,3 @@
-import * as tf from "@tensorflow/tfjs";
-
 import type { WeightsContainer } from "#weights/index";
 import { avg } from "#weights/index";
 
@@ -54,11 +52,11 @@ export class SecureHistoryAggregator extends SecureAggregator {
       return contribAvg;
     }
 
-    const updatedMomentum = this.prevAggregate.mapWith(
-      contribAvg,
-      (prevT, currT) =>
-        tf.tidy(() => prevT.mul(this.beta).add(currT.mul(1 - this.beta))),
-    );
+    const prevScaled = this.prevAggregate.mul(this.beta);
+    const currScaled = contribAvg.mul(1 - this.beta);
+    const updatedMomentum = prevScaled.add(currScaled);
+    prevScaled.dispose();
+    currScaled.dispose();
     contribAvg.dispose();
 
     this.prevAggregate.dispose();

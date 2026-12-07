@@ -1,9 +1,9 @@
 import { Map, List, Range } from "immutable";
-import * as tf from "@tensorflow/tfjs";
 
 import type { WeightsContainer } from "#weights/index";
 import type { NodeID } from "#client/types";
 import { sum, avg } from "#weights/index";
+import { randomUniform } from "#utils/random";
 
 import { AggregationStep, Aggregator } from "#aggregator/aggregator";
 
@@ -123,19 +123,8 @@ export class SecureAggregator extends Aggregator {
    * a uniform distribution between (-maxShareValue, maxShareValue).
    */
   public generateRandomShare(secret: WeightsContainer): WeightsContainer {
-    const MAX_SEED_BITS = 47;
-
-    const random = crypto.getRandomValues(new BigInt64Array(1))[0];
-    const seed = Number(BigInt.asUintN(MAX_SEED_BITS, random));
-
-    return secret.map((t) =>
-      tf.randomUniform(
-        t.shape,
-        -this.maxShareValue,
-        this.maxShareValue,
-        "float32",
-        seed,
-      ),
+    return secret.generateLike((size) =>
+      randomUniform(size, -this.maxShareValue, this.maxShareValue),
     );
   }
 }

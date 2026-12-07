@@ -1,5 +1,4 @@
 import type { Map } from "immutable";
-import * as tf from "@tensorflow/tfjs";
 import { AggregationStep } from "#aggregator/aggregator";
 import type { ThresholdType } from "#aggregator/multiround";
 import { MultiRoundAggregator } from "#aggregator/multiround";
@@ -89,7 +88,7 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
     );
 
     // Step 3: Compute Frobenius norms for each centered weight
-    const normArray = centeredWeights.map((w) => frobeniusNorm(w));
+    const normArray = centeredWeights.map((w) => w.norm());
 
     // Step 4: Compute tau as the percentile of the norm array
     const tau = this.computePercentile(normArray, this.tauPercentile);
@@ -101,7 +100,7 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
       const safeNorm = Math.max(norm, 1e-12);
 
       const scaleFactor = Math.min(1, tau / safeNorm);
-      return w.map((t: tf.Tensor) => t.mul(scaleFactor));
+      return w.mul(scaleFactor);
     });
 
     centeredWeights.forEach((w) => w.dispose());
@@ -149,15 +148,4 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
   ): Map<NodeID, WeightsContainer> {
     return this.nodes.toMap().map(() => weights.clone());
   }
-}
-
-function frobeniusNorm(w: WeightsContainer): number {
-  // Computes the Frobenius (L2) norm of all tensors in a WeightsContainer
-  return tf.tidy(() => {
-    const total = w.weights
-      .map((t) => tf.sum(tf.square(t)))
-      .reduce((a, b) => tf.add(a, b), tf.scalar(0));
-
-    return tf.sqrt(total).dataSync()[0];
-  });
 }

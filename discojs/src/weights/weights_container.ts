@@ -47,13 +47,67 @@ export class WeightsContainer {
   }
 
   /**
-   * Multiplies this weights container with this one. The multiplication is performed entry-wise.
-   * The weights containers must be of the same shape.
-   * @param other The other weights container
+   * Multiplies every weight by a factor.
+   * @param factor A single factor for all weights, or one factor per weight
    * @returns A new multiplied weights container
    */
-  mul(other: TensorLike | number): WeightsContainer {
-    return new WeightsContainer(this._weights.map((w) => w.mul(other)));
+  mul(factor: number | readonly number[]): WeightsContainer {
+    if (typeof factor === "number")
+      return new WeightsContainer(this._weights.map((w) => w.mul(factor)));
+
+    if (factor.length !== this._weights.size)
+      throw new Error(
+        `factors length mismatch: got ${factor.length}, expected ${this._weights.size}`,
+      );
+    return new WeightsContainer(this._weights.map((w, i) => w.mul(factor[i])));
+  }
+
+  /**
+   * Computes the Frobenius norm of each weight.
+   *
+   * Reads the weights back synchronously so that aggregators stay synchronous.
+   * It only blocks on the GPU until weights are stored as plain arrays
+   * (Phase 0, step 3 of the Burn transition) and training runs in a worker in the browser.
+   */
+  norms(): number[] {
+    if (this._weights.isEmpty()) return [];
+    const squared = tf.tidy(() =>
+      tf.stack(this._weights.map((w) => w.square().sum()).toArray()),
+    );
+    try {
+      return Array.from(squared.dataSync(), Math.sqrt);
+    } finally {
+      squared.dispose();
+    }
+  }
+
+  /** Computes the Euclidean norm of all weights taken as a single vector. */
+  norm(): number {
+    return Math.sqrt(this.norms().reduce((acc, n) => acc + n * n, 0));
+  }
+
+  /** Builds a container of zeros with the same shapes as this one. */
+  zerosLike(): WeightsContainer {
+    return this.generateLike((size) => new Float32Array(size));
+  }
+
+  /**
+   * Builds a container with the same shapes as this one.
+   * @param values Gives the `size` values of the weight at `index`, in row-major order
+   */
+  generateLike(
+    values: (size: number, index: number) => Float32Array,
+  ): WeightsContainer {
+    return new WeightsContainer(
+      this._weights.map((w, i) => {
+        const data = values(w.size, i);
+        if (data.length !== w.size)
+          throw new Error(
+            `values length mismatch: got ${data.length}, expected ${w.size}`,
+          );
+        return tf.tensor(data, w.shape);
+      }),
+    );
   }
 
   /**
