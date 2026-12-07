@@ -20,10 +20,14 @@ export abstract class Model<D extends DataType> implements Disposable {
   abstract readonly datatype: D;
 
   // TODO don't allow external access but upgrade train to return weights on every epoch
-  /** Return training state */
-  abstract get weights(): WeightsContainer;
+  /**
+   * Return training state
+   *
+   * Asynchronous because reading weights back from the GPU is asynchronous in the browser.
+   */
+  abstract getWeights(): Promise<WeightsContainer>;
   /** Set training state */
-  abstract set weights(ws: WeightsContainer);
+  abstract setWeights(ws: WeightsContainer): void;
 
   /** Optional metadata for tabular task data standardization */
   metadata?: ModelMetadata;

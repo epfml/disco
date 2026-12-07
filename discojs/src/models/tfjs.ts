@@ -30,11 +30,13 @@ export class TFJS<D extends "image" | "tabular"> extends Model<D> {
       throw new Error("only support single output model");
   }
 
-  override get weights(): WeightsContainer {
-    return new WeightsContainer(this.model.weights.map((w) => w.read()));
+  override getWeights(): Promise<WeightsContainer> {
+    return Promise.resolve(
+      new WeightsContainer(this.model.weights.map((w) => w.read())),
+    );
   }
 
-  override set weights(ws: WeightsContainer) {
+  override setWeights(ws: WeightsContainer): void {
     this.model.setWeights(ws.weights);
   }
 

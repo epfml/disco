@@ -190,7 +190,7 @@ export class Trainer<D extends DataType, N extends Network> {
         // Store the clean weight before starting the communication
         this.#previousRoundWeights?.dispose();
         this.#previousRoundWeights = new WeightsContainer(
-          this.model.weights.weights.map((t) => t.clone()),
+          (await this.model.getWeights()).weights.map((t) => t.clone()),
         );
       }
 
@@ -249,7 +249,7 @@ export class Trainer<D extends DataType, N extends Network> {
         ) {
           this.#previousRoundWeights?.dispose();
           this.#previousRoundWeights = new WeightsContainer(
-            this.model.weights.weights.map((t) => t.clone()),
+            (await this.model.getWeights()).weights.map((t) => t.clone()),
           );
         }
 
@@ -418,7 +418,7 @@ export class Trainer<D extends DataType, N extends Network> {
     totalRound: number,
     validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
   ): Promise<ValidationMetrics | undefined> {
-    let roundWeights = this.model.weights;
+    let roundWeights = await this.model.getWeights();
     let disposeRoundWeightsAfterSend = false;
 
     try {
@@ -458,7 +458,7 @@ export class Trainer<D extends DataType, N extends Network> {
       const networkWeights =
         await this.#client.onRoundEndCommunication(roundWeights);
       try {
-        this.model.weights = networkWeights;
+        this.model.setWeights(networkWeights);
         // Currently only does something for decentralized clients
         // Save weights and cleanup state
         this.#client.finishRound(networkWeights);
@@ -471,7 +471,7 @@ export class Trainer<D extends DataType, N extends Network> {
         : undefined;
     } finally {
       // Only dispose if roundWeights have been reallocated
-      // otherwise we'd also dispose this.model.weights by reference
+      // otherwise we'd also dispose the model's weights by reference
       if (disposeRoundWeightsAfterSend) roundWeights.dispose();
       this.#previousRoundWeights?.dispose();
       this.#previousRoundWeights = undefined;

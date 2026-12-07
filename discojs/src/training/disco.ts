@@ -141,7 +141,7 @@ export class Disco<D extends DataType, N extends Network> extends EventEmitter<{
       this.emit("participants", nbParticipants),
     );
     this.#client.on("modelSynced", (latestWeights) => {
-      this.trainer.model.weights = latestWeights;
+      this.trainer.model.setWeights(latestWeights);
       this.emit("modelSynced", latestWeights);
     });
     this.#closed = false;

@@ -117,11 +117,11 @@ export class ONNXModel extends Model<"text"> {
     throw new Error("Evaluation not supported for ONNX models");
   }
 
-  get weights(): WeightsContainer {
+  getWeights(): Promise<never> {
     throw new Error("Weights access not supported in ONNX models");
   }
 
-  set weights(_: WeightsContainer) {
+  setWeights(_: WeightsContainer): never {
     throw new Error("Weights setting not supported in ONNX models");
   }
 

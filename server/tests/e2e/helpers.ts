@@ -79,7 +79,7 @@ export async function runFederatedUser<D extends DataType>(
   const lastEpoch = logs.last()?.epochs.last();
   if (lastEpoch === undefined) throw new Error("no epoch ran");
 
-  const finalWeights = disco.trainer.model.weights.clone();
+  const finalWeights = (await disco.trainer.model.getWeights()).clone();
   await disco.close();
 
   return [finalWeights, lastEpoch];
@@ -191,7 +191,7 @@ export async function runTenCifar10Consensus(
         const lastEpoch = logs.last()?.epochs.last();
         if (lastEpoch === undefined) throw new Error("no epoch ran");
 
-        return [disco.trainer.model.weights, lastEpoch] as [
+        return [await disco.trainer.model.getWeights(), lastEpoch] as [
           WeightsContainer,
           EpochLogs,
         ];
@@ -291,9 +291,9 @@ export interface ModelRecording {
 /**
  * Records the model a peer holds at each round boundary: once
  * onRoundEndCommunication has returned and before the next local round trains
- * on it. Peers hold the very same model at those points, whereas
- * `trainer.model.weights` read afterwards also contains each peer's own local
- * training, which is not reproducible across peers.
+ * on it. Peers hold the very same model at those points, whereas the weights
+ * read afterwards also contain each peer's own local training, which is not
+ * reproducible across peers.
  *
  * Pass `keep: "latest"` in the tests measuring tensor memory so that the
  * recorded models don't grow with the number of rounds.
@@ -309,12 +309,12 @@ export function recordModelsAtRoundBoundary<
 
   disco.on("status", (status) => {
     if (status !== "local training") return;
-    if (keep === "latest") models.splice(0).forEach((m) => m.dispose());
-    models.push(
-      new WeightsContainer(
-        disco.trainer.model.weights.weights.map((w) => w.clone()),
-      ),
-    );
+    // The trainer resumes only after awaiting the round begin that emitted
+    // this status, so the copy below runs before local training changes it.
+    void disco.trainer.model.getWeights().then((weights) => {
+      if (keep === "latest") models.splice(0).forEach((m) => m.dispose());
+      models.push(weights.clone());
+    });
   });
 
   return {

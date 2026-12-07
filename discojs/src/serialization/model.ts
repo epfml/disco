@@ -75,7 +75,7 @@ export async function encode(model: Model<DataType>): Promise<Encoded> {
       return encodeGeneric([Type.TFJS, ...serialized]);
     }
     case model instanceof GPT: {
-      const { weights, config } = model.serialize();
+      const { weights, config } = await model.serialize();
       const serializedWeights = await w_encode(weights);
       return encodeGeneric([Type.GPT, serializedWeights, config]);
     }

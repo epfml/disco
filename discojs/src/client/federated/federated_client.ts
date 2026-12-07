@@ -99,7 +99,7 @@ export class FederatedClient extends Client<"federated"> {
     if (payload != null) {
       const latestWeights = weightsDecode(payload);
       try {
-        model.weights = latestWeights;
+        model.setWeights(latestWeights);
       } finally {
         latestWeights.dispose();
       }

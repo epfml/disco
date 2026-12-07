@@ -19,7 +19,9 @@ async function getRawWeights(
   return Array.from(
     (
       await Promise.all(
-        model.weights.weights.map(async (w) => await w.data<"float32">()),
+        (await model.getWeights()).weights.map(
+          async (w) => await w.data<"float32">(),
+        ),
       )
     ).entries(),
   );

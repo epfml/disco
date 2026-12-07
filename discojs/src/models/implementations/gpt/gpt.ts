@@ -292,23 +292,25 @@ export class GPT extends Model<"text"> {
   get config(): Required<GPTConfig> {
     return this.model.getGPTConfig;
   }
-  override get weights(): WeightsContainer {
-    return new WeightsContainer(this.model.weights.map((w) => w.read()));
+  override getWeights(): Promise<WeightsContainer> {
+    return Promise.resolve(
+      new WeightsContainer(this.model.weights.map((w) => w.read())),
+    );
   }
 
-  override set weights(ws: WeightsContainer) {
+  override setWeights(ws: WeightsContainer): void {
     this.model.setWeights(ws.weights);
   }
 
   static deserialize(data: GPTSerialization): Model<"text"> {
     const model = new GPT(data.config);
-    model.weights = data.weights;
+    model.setWeights(data.weights);
     return model;
   }
 
-  serialize(): GPTSerialization {
+  async serialize(): Promise<GPTSerialization> {
     return {
-      weights: this.weights,
+      weights: await this.getWeights(),
       config: this.config,
     };
   }

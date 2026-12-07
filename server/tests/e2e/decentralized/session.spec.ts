@@ -1,4 +1,5 @@
-import { Disco, WeightsContainer, defaultModels } from "@epfml/discojs";
+import { Disco, defaultModels } from "@epfml/discojs";
+import type { WeightsContainer } from "@epfml/discojs";
 import { describe, expect, it } from "vitest";
 import { datasets } from "../../utils.js";
 import {
@@ -72,11 +73,10 @@ describe("end-to-end decentralized session", () => {
         // peers hold a round-boundary model they haven't recorded yet: it is
         // what their next "local training" would snapshot, and what a newcomer
         // syncing now receives.
-        const boundaryAfterLastRound = [discoUser1, discoUser2].map(
-          (disco) =>
-            new WeightsContainer(
-              disco.trainer.model.weights.weights.map((w) => w.clone()),
-            ),
+        const boundaryAfterLastRound = await Promise.all(
+          [discoUser1, discoUser2].map(async (disco) =>
+            (await disco.trainer.model.getWeights()).clone(),
+          ),
         );
 
         const waitForModelSynced = Promise.race([
@@ -175,12 +175,9 @@ describe("end-to-end decentralized session", () => {
 
         await Promise.all([generatorUser1.next(), generatorUser2.next()]);
 
-        shapesBeforeReset = weightTensorShapes(
-          discoUser1.trainer.model.weights,
-        );
-        modelTensorCountBeforeReset = modelTensorCount(
-          discoUser1.trainer.model.weights,
-        );
+        const weightsBeforeReset = await discoUser1.trainer.model.getWeights();
+        shapesBeforeReset = weightTensorShapes(weightsBeforeReset);
+        modelTensorCountBeforeReset = modelTensorCount(weightsBeforeReset);
 
         await expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
       } finally {
@@ -211,12 +208,9 @@ describe("end-to-end decentralized session", () => {
 
         await Promise.all([generatorUser3.next(), generatorUser4.next()]);
 
-        const shapesAfterReset = weightTensorShapes(
-          discoUser3.trainer.model.weights,
-        );
-        const modelTensorCountAfterReset = modelTensorCount(
-          discoUser3.trainer.model.weights,
-        );
+        const weightsAfterReset = await discoUser3.trainer.model.getWeights();
+        const shapesAfterReset = weightTensorShapes(weightsAfterReset);
+        const modelTensorCountAfterReset = modelTensorCount(weightsAfterReset);
 
         expect(shapesAfterReset).to.deep.equal(shapesBeforeReset);
         expect(modelTensorCountAfterReset).to.equal(

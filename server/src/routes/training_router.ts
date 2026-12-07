@@ -59,7 +59,7 @@ export class TrainingRouter<N extends Exclude<Network, "local">> {
       // The federated controller takes the initial model weights at initialization
       // so that it can send it to new clients
       const model = await modelDecode(encodedModel);
-      const weights = model.weights;
+      const weights = await model.getWeights();
       let encodedWeights: Encoded;
       try {
         encodedWeights = await weightsEncode(weights);

@@ -21,7 +21,7 @@ Breakdown of [Phase 0](./BURN_TRANSITION.md#phase-0-decouple-weights-from-tfjs):
 
 ## Steps
 
-1. **Read weights asynchronously.** `get weights()` becomes `getWeights(): Promise<WeightsContainer>`, because copying weights off the GPU is asynchronous in the browser, for TF.js on WebGL and for Burn on WebGPU. The setter stays synchronous. Callers: the trainer, `disco.ts`, both clients, the server's `training_router.ts`.
+1. **Read weights asynchronously.** `get weights()` becomes `getWeights(): Promise<WeightsContainer>`, because copying weights off the GPU is asynchronous in the browser, for TF.js on WebGL and for Burn on WebGPU. The setter becomes `setWeights(ws)` and stays synchronous: a setter without its getter would still type-check on read but return `undefined`. Callers: the trainer, `disco.ts`, both clients, the server's `training_router.ts`.
 2. **Route all weight math through `WeightsContainer`.** Add the methods callers lack (per-layer and total norms, `zerosLike`, a container from shapes and random values), so that only the container imports TF.js. Privacy noise and secure-aggregation shares come from `crypto.getRandomValues`, which also fixes the non-cryptographic noise used today.
 3. **Store weights as `{ shape, data: Float32Array }`.** The container uses plain loops and the weight serializer drops TF.js. `tfjs.ts` and `gpt.ts` convert at the boundary and dispose of the tensors they build to set weights.
 4. **Remove the memory bookkeeping.** Plain arrays need no `dispose()`, `tf.tidy` or `try/finally` around weights (about 48 `dispose` calls in the aggregators alone), nor the ~40 `tf.memory()` leak checks in 9 test files.
