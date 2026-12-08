@@ -9,12 +9,10 @@ export class LocalClient extends Client<"local"> {
   override onRoundBeginCommunication(): Promise<void> {
     return Promise.resolve();
   }
-  // Return clones so the trainer can dispose the communication result without
-  // disposing weights it still uses.
   override onRoundEndCommunication(
     weights: WeightsContainer,
   ): Promise<WeightsContainer> {
-    return Promise.resolve(weights.clone());
+    return Promise.resolve(weights);
   }
 
   override finishRound(_weights: WeightsContainer): void {}

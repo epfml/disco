@@ -1,4 +1,3 @@
-import * as tf from "@tensorflow/tfjs";
 import { assert, describe, it } from "vitest";
 import { WeightsContainer } from "#weights/weights_container";
 import { avg, sum, diff } from "#weights/aggregation";
@@ -15,37 +14,16 @@ describe("weights aggregation", () => {
     assert.isTrue(actual.equals(expected));
   });
 
-  it("avg does not leak intermediate tensors", () => {
-    const baseline = tf.memory().numTensors;
-
-    const inputs = [
-      WeightsContainer.of([1, 2, 3, -1], [-5, 6]),
-      WeightsContainer.of([2, 3, 7, 1], [-10, 5]),
-      WeightsContainer.of([3, 1, 5, 3], [-15, 19]),
-    ];
-    const result = avg(inputs);
-
-    inputs.forEach((input) => input.dispose());
-    result.dispose();
-    assert.strictEqual(tf.memory().numTensors, baseline);
-  });
-
-  it("avg of a single container does not leak intermediate tensors", () => {
-    const baseline = tf.memory().numTensors;
-
-    const input = WeightsContainer.of([1, 2], [3]);
-    const result = avg([input]);
+  it("avg of a single container returns its values", () => {
+    const result = avg([WeightsContainer.of([1, 2], [3])]);
 
     assert.deepStrictEqual(
       result.weights.map((w) => Array.from(w.data)),
       [[1, 2], [3]],
     );
-    input.dispose();
-    result.dispose();
-    assert.strictEqual(tf.memory().numTensors, baseline);
   });
 
-  it("avg does not dispose nor alias its inputs", () => {
+  it("avg does not alias its inputs", () => {
     const inputs = [
       WeightsContainer.of([1, 2], [3]),
       WeightsContainer.of([3, 4], [5]),
@@ -61,7 +39,6 @@ describe("weights aggregation", () => {
       result.weights.map((w) => Array.from(w.data)),
       [[2, 3], [4]],
     );
-    result.dispose();
   });
 
   it("sum of weights with two operands", () => {

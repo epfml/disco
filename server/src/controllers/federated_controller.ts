@@ -109,8 +109,6 @@ export class FederatedController<D extends DataType> extends TrainingController<
           aggregator.round,
           err,
         );
-      } finally {
-        weightUpdate.dispose();
       }
     });
 
@@ -274,7 +272,6 @@ export class FederatedController<D extends DataType> extends TrainingController<
                   shortId,
                 );
               } finally {
-                weights.dispose();
                 if (!added) this.#pendingUpdateRecipients.delete(clientId);
               }
             } else {
@@ -338,7 +335,6 @@ export class FederatedController<D extends DataType> extends TrainingController<
     super.reset();
 
     this.#pendingUpdateRecipients.clear();
-    this.#aggregator.dispose(); // Dispose first before generating a new aggregator
     this.#aggregator = this.#makeAggregator();
 
     this.#latestGlobalWeights = this.initialWeights;

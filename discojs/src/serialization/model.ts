@@ -143,13 +143,7 @@ export async function decode(encoded: Encoded): Promise<Model<DataType>> {
         throw new Error(
           "invalid encoding, gpt-tfjs model weights should be an encoding of its weights",
         );
-      const weights = w_decode(rawModel);
-      // the model's variables take their own reference, free the decoded ones
-      try {
-        return GPT.deserialize({ weights, config });
-      } finally {
-        weights.dispose();
-      }
+      return GPT.deserialize({ weights: w_decode(rawModel), config });
     }
     default:
       throw new Error("invalid encoding, model type unrecognized");

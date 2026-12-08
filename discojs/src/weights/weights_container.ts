@@ -28,8 +28,9 @@ function sameShape(a: Weight, b: Weight): boolean {
  * Immutable list of model weights, stored as plain float32 arrays so that
  * aggregation and privacy don't depend on a tensor library.
  *
- * Every method returns new arrays: callers must not write into the `data` of
- * a weight they got from a container, as other containers may share it.
+ * Every method returns new arrays, and containers are shared rather than
+ * copied: aggregators keep contributions as given and send the same container
+ * to every node. Callers must thus never write into the `data` of a weight.
  */
 export class WeightsContainer {
   readonly #weights: List<Weight>;
@@ -151,18 +152,6 @@ export class WeightsContainer {
       if (w2 === undefined || !sameShape(w1, w2)) return false;
       return w1.data.every((v, j) => Math.abs(v - w2.data[j]) <= margin);
     });
-  }
-
-  /**
-   * Doesn't do anything, as weights are garbage collected.
-   * Calls go away with the rest of the memory bookkeeping (Phase 0, step 4 of the Burn transition).
-   */
-  dispose(): void {}
-
-  clone(): WeightsContainer {
-    return new WeightsContainer(
-      this.#weights.map(({ shape, data }) => ({ shape, data: data.slice() })),
-    );
   }
 
   /**

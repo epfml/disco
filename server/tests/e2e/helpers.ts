@@ -79,7 +79,7 @@ export async function runFederatedUser<D extends DataType>(
   const lastEpoch = logs.last()?.epochs.last();
   if (lastEpoch === undefined) throw new Error("no epoch ran");
 
-  const finalWeights = (await disco.trainer.model.getWeights()).clone();
+  const finalWeights = await disco.trainer.model.getWeights();
   await disco.close();
 
   return [finalWeights, lastEpoch];
@@ -272,8 +272,6 @@ export interface ModelRecording {
   all: () => readonly WeightsContainer[];
   /** The most recently recorded model, throws if there is none yet. */
   latest: () => WeightsContainer;
-  /** Release every recorded model */
-  dispose: () => void;
 }
 
 /**
@@ -283,8 +281,7 @@ export interface ModelRecording {
  * read afterwards also contain each peer's own local training, which is not
  * reproducible across peers.
  *
- * Pass `keep: "latest"` in the tests measuring tensor memory so that the
- * recorded models don't grow with the number of rounds.
+ * Pass `keep: "latest"` to hold a single model rather than one per round.
  */
 export function recordModelsAtRoundBoundary<
   D extends DataType,
@@ -300,8 +297,8 @@ export function recordModelsAtRoundBoundary<
     // The trainer resumes only after awaiting the round begin that emitted
     // this status, so the copy below runs before local training changes it.
     void disco.trainer.model.getWeights().then((weights) => {
-      if (keep === "latest") models.splice(0).forEach((m) => m.dispose());
-      models.push(weights.clone());
+      if (keep === "latest") models.splice(0);
+      models.push(weights);
     });
   });
 
@@ -313,7 +310,6 @@ export function recordModelsAtRoundBoundary<
         throw new Error("the peer hasn't reached a round boundary yet");
       return model;
     },
-    dispose: () => models.splice(0).forEach((m) => m.dispose()),
   };
 }
 
@@ -368,8 +364,7 @@ export class Participant<D extends DataType, N extends Network> {
     );
     this.#syncedModel = new Promise((resolve) =>
       this.disco.on("modelSynced", (weights) => {
-        // the event only lends the weights
-        if (weights !== undefined) resolve(weights.clone());
+        if (weights !== undefined) resolve(weights);
       }),
     );
 
@@ -434,16 +429,11 @@ export class Participant<D extends DataType, N extends Network> {
     return this.#syncedModel;
   }
 
-  /** Leave the task, releasing everything the participant holds */
+  /** Leave the task */
   async leave(): Promise<void> {
     if (this.#left) return;
     this.#left = true;
 
-    try {
-      await this.disco.close();
-    } finally {
-      this.modelsAtRoundBoundary.dispose();
-      void this.#syncedModel.then((weights) => weights.dispose());
-    }
+    await this.disco.close();
   }
 }

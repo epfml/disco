@@ -64,14 +64,9 @@ export class SecureAggregator extends Aggregator {
       nodeId.slice(0, 4),
     );
 
-    const previous = this.contributions.getIn([communicationRound, nodeId]) as
-      | WeightsContainer
-      | undefined;
-    previous?.dispose();
-
     this.contributions = this.contributions.setIn(
       [communicationRound, nodeId],
-      contribution.clone(),
+      contribution,
     );
   }
 
@@ -95,7 +90,7 @@ export class SecureAggregator extends Aggregator {
       }
       // Send our partial sum to every other nodes
       case 1:
-        return this.nodes.toMap().map(() => weights.clone());
+        return this.nodes.toMap().map(() => weights);
       default:
         throw new Error("communication round is out of bounds");
     }
@@ -112,10 +107,7 @@ export class SecureAggregator extends Aggregator {
       .toList();
 
     // The last share completes the sum
-    const sharesSum = sum(shares);
-    const lastShare = secret.sub(sharesSum);
-    sharesSum.dispose();
-    return shares.push(lastShare);
+    return shares.push(secret.sub(sum(shares)));
   }
 
   /**

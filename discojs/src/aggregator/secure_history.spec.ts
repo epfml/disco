@@ -1,8 +1,6 @@
 import { List, Set, Range, Map } from "immutable";
 import { describe, expect, it, assert } from "vitest";
 
-import * as tf from "@tensorflow/tfjs";
-
 import { sum, avg, WeightsContainer } from "#weights/index";
 
 import { SecureHistoryAggregator } from "#aggregator/secure_history";
@@ -59,7 +57,7 @@ describe("Secure history aggregator", function () {
     // Add one total contribution per node
     partialSums.forEach((partialSum, idx) => {
       const nodeId = idx.toString();
-      aggregator.add(nodeId, partialSum.clone(), 0);
+      aggregator.add(nodeId, partialSum, 0);
     });
 
     const sumRound0 = await aggregationPromise;
@@ -74,7 +72,7 @@ describe("Secure history aggregator", function () {
 
     partialSums.forEach((partialSum, idx) => {
       const nodeId = idx.toString();
-      aggregator.add(nodeId, partialSum.clone(), 0);
+      aggregator.add(nodeId, partialSum, 0);
     });
     const sumRound1 = await aggregationPromise2;
 
@@ -86,7 +84,7 @@ describe("Secure history aggregator", function () {
     const dummyPromise = aggregator.getPromiseForAggregation();
     partialSums.forEach((partialSum, idx) => {
       const nodeId = idx.toString();
-      aggregator.add(nodeId, partialSum.clone(), 1); // round 0 of next aggregation round
+      aggregator.add(nodeId, partialSum, 1); // round 0 of next aggregation round
     });
     await dummyPromise;
 
@@ -97,7 +95,7 @@ describe("Secure history aggregator", function () {
     // Add the modified partial sums to the aggregator
     partialSums2.forEach((partialSum, idx) => {
       const nodeId = idx.toString();
-      aggregator.add(nodeId, partialSum.clone(), 1);
+      aggregator.add(nodeId, partialSum, 1);
     });
     const sumRound2 = await aggregationPromise3;
 
@@ -150,38 +148,5 @@ describe("Secure history aggregator", function () {
       .forEach(([secureHistory, secure]) =>
         expect(secureHistory).to.be.closeTo(secure, 0.001),
       );
-  });
-
-  it("aggregation leaves no dangling tensors", async () => {
-    const baseline = tf.memory().numTensors;
-
-    const aggregator = new SecureHistoryAggregator(100, 0.8);
-    const ids = ["a", "b"];
-    aggregator.setNodes(Set(ids));
-
-    // three aggregation rounds, the last two apply momentum smoothing
-    for (let round = 0; round < 3; round++) {
-      // communication round 0 sums the shares, round 1 averages the partial sums
-      for (
-        let communicationRound = 0;
-        communicationRound < 2;
-        communicationRound++
-      ) {
-        const contributions = ids.map((_, i) =>
-          WeightsContainer.of([i, round]),
-        );
-        const p = aggregator.getPromiseForAggregation();
-        ids.forEach((id, i) =>
-          aggregator.add(id, contributions[i], round, communicationRound),
-        );
-        // the caller owns the aggregate, disposing it must not break the next round
-        (await p).dispose();
-        contributions.forEach((c) => c.dispose());
-      }
-    }
-
-    // the aggregator only keeps the previous aggregate
-    aggregator.dispose();
-    expect(tf.memory().numTensors).to.equal(baseline);
   });
 });

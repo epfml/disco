@@ -24,20 +24,13 @@ export class MeanAggregator extends MultiRoundAggregator {
   }
 
   override _add(nodeId: NodeID, contribution: WeightsContainer): void {
-    const previous = this.contributions.getIn([0, nodeId]) as
-      | WeightsContainer
-      | undefined;
     this.log(
       this.contributions.hasIn([0, nodeId])
         ? AggregationStep.UPDATE
         : AggregationStep.ADD,
       nodeId,
     );
-    if (previous !== undefined) previous.dispose();
-    this.contributions = this.contributions.setIn(
-      [0, nodeId],
-      contribution.clone(),
-    );
+    this.contributions = this.contributions.setIn([0, nodeId], contribution);
   }
 
   override aggregate(): WeightsContainer {
@@ -47,16 +40,13 @@ export class MeanAggregator extends MultiRoundAggregator {
 
     this.log(AggregationStep.AGGREGATE);
 
-    const contributions = Array.from(currentContributions.values());
-    const avg = computeAvg(contributions);
-    contributions.forEach((contribution) => contribution.dispose());
-    return avg;
+    return computeAvg(currentContributions.values());
   }
 
   override makePayloads(
     weights: WeightsContainer,
   ): Map<NodeID, WeightsContainer> {
     // Communicate our local weights to every other node, be it a peer or a server
-    return this.nodes.toMap().map(() => weights.clone());
+    return this.nodes.toMap().map(() => weights);
   }
 }

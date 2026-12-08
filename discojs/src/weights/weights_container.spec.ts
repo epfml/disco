@@ -69,12 +69,7 @@ describe("weights container", () => {
 
   it("doesn't alias the weights of its operands", () => {
     const a = WeightsContainer.of([1], [2]);
-    const results = [
-      a.clone(),
-      a.mul(1),
-      a.add(a.zerosLike()),
-      WeightsContainer.sum([a]),
-    ];
+    const results = [a.mul(1), a.add(a.zerosLike()), WeightsContainer.sum([a])];
 
     for (const result of results)
       result.weights.forEach((w, i) =>

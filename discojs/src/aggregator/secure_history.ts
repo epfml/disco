@@ -47,27 +47,15 @@ export class SecureHistoryAggregator extends SecureAggregator {
     const contribAvg = avg(currentContributions.values());
 
     if (this.prevAggregate === null) {
-      // Keep our own copy, the returned aggregate is owned (and disposed) by the caller
-      this.prevAggregate = contribAvg.clone();
+      this.prevAggregate = contribAvg;
       return contribAvg;
     }
 
-    const prevScaled = this.prevAggregate.mul(this.beta);
-    const currScaled = contribAvg.mul(1 - this.beta);
-    const updatedMomentum = prevScaled.add(currScaled);
-    prevScaled.dispose();
-    currScaled.dispose();
-    contribAvg.dispose();
-
-    this.prevAggregate.dispose();
-    this.prevAggregate = updatedMomentum.clone();
+    const updatedMomentum = this.prevAggregate
+      .mul(this.beta)
+      .add(contribAvg.mul(1 - this.beta));
+    this.prevAggregate = updatedMomentum;
 
     return updatedMomentum;
-  }
-
-  override dispose(): void {
-    this.prevAggregate?.dispose();
-    this.prevAggregate = null;
-    super.dispose();
   }
 }

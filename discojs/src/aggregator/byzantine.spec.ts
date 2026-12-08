@@ -1,7 +1,6 @@
 import { Set } from "immutable";
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import * as tf from "@tensorflow/tfjs";
 
 import { WeightsContainer } from "#weights/index";
 import { ByzantineRobustAggregator } from "#aggregator/byzantine";
@@ -124,29 +123,6 @@ describe("ByzantineRobustAggregator", () => {
       agg.add("c2", WeightsContainer.of([10, -10]), round);
       expect(WSIntoArrays(await p)[0]).to.deep.equal([10, -10]);
     }
-  });
-
-  it("does not leak tensors across rounds", async () => {
-    const before = tf.memory().numTensors;
-    const agg = new ByzantineRobustAggregator(0, 2, "absolute", 1.0, 3, 0.9);
-    agg.setNodes(Set.of("c1", "c2"));
-
-    const counts: number[] = [];
-    for (let round = 0; round < 4; round++) {
-      const p = agg.getPromiseForAggregation();
-      const [w1, w2] = [WeightsContainer.of([round]), WeightsContainer.of([1])];
-      agg.add("c1", w1, round);
-      agg.add("c2", w2, round);
-      w1.dispose();
-      w2.dispose();
-      (await p).dispose();
-      counts.push(tf.memory().numTensors);
-    }
-    // stable once every history (momentums, previous aggregates) is initialized
-    expect(counts.slice(1)).to.deep.equal([counts[1], counts[1], counts[1]]);
-
-    agg.dispose();
-    expect(tf.memory().numTensors).to.equal(before);
   });
 
   it("respects roundCutoff — ignores old contributions", async () => {
@@ -377,15 +353,14 @@ describe("ByzantineRobustAggregator", () => {
     expect(await run()).to.be.closeTo(await run(), 1e-6);
   });
 
-  it("keeps working after the caller disposes the previous aggregate", async () => {
+  it("aggregates the next round from the previous aggregate", async () => {
     const agg = new ByzantineRobustAggregator(0, 2, "absolute", 1.0, 2, 0.5);
     agg.setNodes(Set(["a", "b"]));
 
     const p1 = agg.getPromiseForAggregation();
     agg.add("a", WeightsContainer.of([1]), 0);
     agg.add("b", WeightsContainer.of([1]), 0);
-    // the caller owns the aggregate, disposing it must not break the next round
-    (await p1).dispose();
+    await p1;
 
     const p2 = agg.getPromiseForAggregation();
     agg.add("a", WeightsContainer.of([1]), 1);
@@ -393,33 +368,5 @@ describe("ByzantineRobustAggregator", () => {
     const out = await p2;
     // g = 1 - 1 = 0, m = g = 0 → 1 + 0 = 1
     expect(WSIntoArrays(out)[0][0]).to.be.closeTo(1, 1e-6);
-    out.dispose();
-    agg.dispose();
-  });
-
-  it("aggregation leaves no dangling tensors", async () => {
-    const baseline = tf.memory().numTensors;
-
-    const agg = new ByzantineRobustAggregator(0, 3, "absolute", 1.0, 3, 0.5);
-    const ids = ["a", "b", "c"];
-    agg.setNodes(Set(ids));
-
-    for (let round = 0; round < 3; round++) {
-      const contributions = ids.map((_, i) =>
-        WeightsContainer.of([i, round], [100 * i]),
-      );
-      const p = agg.getPromiseForAggregation();
-      // update a contribution within the same round
-      const replaced = WeightsContainer.of([0, 0], [0]);
-      agg.add("a", replaced, round);
-      ids.forEach((id, i) => agg.add(id, contributions[i], round));
-      (await p).dispose();
-      replaced.dispose();
-      contributions.forEach((c) => c.dispose());
-    }
-
-    // the aggregator only keeps the momentums and the previous aggregate
-    agg.dispose();
-    expect(tf.memory().numTensors).to.equal(baseline);
   });
 });

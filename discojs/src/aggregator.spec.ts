@@ -126,13 +126,10 @@ export async function communicate<A extends Aggregator>(
 
       for (const [to, payload] of agg.makePayloads(contribution)) {
         network.get(to)?.add(id, payload, aggregationRound, r);
-        payload.dispose();
       }
     }
 
-    const aggregated = Map(await Promise.all(nextContributions));
-    if (r > 0) contributions.forEach((c) => c.dispose());
-    contributions = aggregated;
+    contributions = Map(await Promise.all(nextContributions));
   }
 
   return contributions;

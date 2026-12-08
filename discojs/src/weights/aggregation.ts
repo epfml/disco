@@ -38,19 +38,7 @@ function reduce(
   const first = ws.first();
   if (first === undefined) throw new Error("no weights to work with");
 
-  let acc = first.clone();
-  try {
-    for (const operand of ws.rest()) {
-      const next = fn(acc, operand);
-      acc.dispose();
-      acc = next;
-    }
-  } catch (e) {
-    acc.dispose();
-    throw e;
-  }
-
-  return acc;
+  return ws.rest().reduce(fn, first);
 }
 
 /**
@@ -83,11 +71,5 @@ export function avg(
   weights: Iterable<WeightsLike | WeightsContainer>,
 ): WeightsContainer {
   const ws = parseWeights(weights);
-  const summed = sum(ws);
-
-  try {
-    return summed.mul(1 / ws.size);
-  } finally {
-    summed.dispose();
-  }
+  return sum(ws).mul(1 / ws.size);
 }

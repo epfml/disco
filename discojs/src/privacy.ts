@@ -48,12 +48,7 @@ export function addOptimalNoise(
     randomNormal(size, sigmas[i]),
   );
 
-  try {
-    return clippedWeights.add(noise);
-  } finally {
-    clippedWeights.dispose();
-    noise.dispose();
-  }
+  return clippedWeights.add(noise);
 }
 
 /**

@@ -59,15 +59,7 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
         : AggregationStep.ADD,
       nodeId,
     );
-    const previous = this.contributions.getIn([0, nodeId]) as
-      | WeightsContainer
-      | undefined;
-    previous?.dispose();
-
-    this.contributions = this.contributions.setIn(
-      [0, nodeId],
-      contribution.clone(),
-    );
+    this.contributions = this.contributions.setIn([0, nodeId], contribution);
   }
 
   override aggregate(): WeightsContainer {
@@ -78,9 +70,8 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
     this.log(AggregationStep.AGGREGATE);
 
     // Step 1: Get the centering reference (previous aggregation or initial avg vector)
-    // Clone to avoid in-place modifications of the stored aggregate
     const centerReference =
-      this.prevAggregate?.clone() ?? avg(currentContributions.values());
+      this.prevAggregate ?? avg(currentContributions.values());
 
     // Step 2: Center the weights with respect to the reference
     const centeredWeights = Array.from(currentContributions.values()).map((w) =>
@@ -103,27 +94,12 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
       return w.mul(scaleFactor);
     });
 
-    centeredWeights.forEach((w) => w.dispose());
-
     // Step 6: Average the clipped weights and add back the reference
-    const clippedAvg = avg(clippedWeights);
-    const result = centerReference.add(clippedAvg);
-
-    centerReference.dispose();
-    clippedWeights.forEach((w) => w.dispose());
-    clippedAvg.dispose();
+    const result = centerReference.add(avg(clippedWeights));
 
     // Step 7: Store result for next round
-    // Keep our own copy, the returned aggregate is owned (and disposed) by the caller
-    this.prevAggregate?.dispose();
-    this.prevAggregate = result.clone();
+    this.prevAggregate = result;
     return result;
-  }
-
-  override dispose(): void {
-    this.prevAggregate?.dispose();
-    this.prevAggregate = null;
-    super.dispose();
   }
 
   private computePercentile(array: number[], percentile: number): number {
@@ -146,6 +122,6 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
   override makePayloads(
     weights: WeightsContainer,
   ): Map<NodeID, WeightsContainer> {
-    return this.nodes.toMap().map(() => weights.clone());
+    return this.nodes.toMap().map(() => weights);
   }
 }

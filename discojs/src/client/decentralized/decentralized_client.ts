@@ -222,7 +222,6 @@ export class DecentralizedClient extends Client<"decentralized"> {
       this.aggregator.setNodes(this.aggregator.nodes.subtract(peers));
     }
 
-    this.#latestModel?.dispose();
     this.#latestModel = undefined;
 
     // At the end in case there is a throw while disconnecting the server
@@ -275,9 +274,6 @@ export class DecentralizedClient extends Client<"decentralized"> {
 
       const latestModel = await this.receiveModel(providerConn);
 
-      // keep the decoded model, listeners only borrow it
-      // emitting a clone would be very hard to dispose safely
-      this.#latestModel?.dispose();
       this.#latestModel = latestModel;
 
       this.emit("modelSynced", latestModel);
@@ -459,42 +455,36 @@ export class DecentralizedClient extends Client<"decentralized"> {
             "Timeout waiting for a contribution from peer " + peerId,
           );
           const decoded = weightsDecode(message.payload);
-          // the aggregator takes a copy of what it needs, so the decoded
-          // container stays ours to dispose
-          try {
-            if (
-              !this.aggregator.isValidContribution(
-                peerId,
-                message.aggregationRound,
-              )
-            ) {
+          if (
+            !this.aggregator.isValidContribution(
+              peerId,
+              message.aggregationRound,
+            )
+          ) {
+            debug(
+              `[${shortenId(this.ownId)}] failed to add contribution from peer ${shortenId(peerId)}`,
+            );
+          } else {
+            debug(
+              `[${shortenId(this.ownId)}] received payload from peer ${shortenId(peerId)}` +
+                ` for round (%d, %d)`,
+              message.aggregationRound,
+              message.communicationRound,
+            );
+            this.aggregator.once("aggregation", () =>
               debug(
-                `[${shortenId(this.ownId)}] failed to add contribution from peer ${shortenId(peerId)}`,
-              );
-            } else {
-              debug(
-                `[${shortenId(this.ownId)}] received payload from peer ${shortenId(peerId)}` +
+                `[${shortenId(this.ownId)}] aggregated the model` +
                   ` for round (%d, %d)`,
                 message.aggregationRound,
                 message.communicationRound,
-              );
-              this.aggregator.once("aggregation", () =>
-                debug(
-                  `[${shortenId(this.ownId)}] aggregated the model` +
-                    ` for round (%d, %d)`,
-                  message.aggregationRound,
-                  message.communicationRound,
-                ),
-              );
-              this.aggregator.add(
-                peerId,
-                decoded,
-                message.aggregationRound,
-                message.communicationRound,
-              );
-            }
-          } finally {
-            decoded.dispose();
+              ),
+            );
+            this.aggregator.add(
+              peerId,
+              decoded,
+              message.aggregationRound,
+              message.communicationRound,
+            );
           }
         } catch (e) {
           if (this.isDisconnected) return;
@@ -519,70 +509,55 @@ export class DecentralizedClient extends Client<"decentralized"> {
     // A communication round's payload is the aggregation result of the previous communication round. The first
     // communication round simply sends our training result, i.e. model weights updates. This scheme allows for
     // the aggregator to define any complex multi-round aggregation mechanism.
-    // `weights` is owned by the caller, every later `result` is ours to dispose
     let result = weights;
-    const disposeResult = () => {
-      if (result !== weights) result.dispose();
-    };
     for (
       let communicationRound = 0;
       communicationRound < this.aggregator.communicationRounds;
       communicationRound++
     ) {
       const connections = this.#connections;
-      if (connections === undefined) {
-        disposeResult();
+      if (connections === undefined)
         throw new Error("peer's connections is undefined");
-      }
       // Generate our payloads for this communication round and send them to all ready connected peers
       // Adding our own contribution may complete the aggregation before the
       // other payloads are sent, so every contribution in this exchange must
       // retain the same round number.
       const aggregationRound = this.aggregator.round;
       const payloads = this.aggregator.makePayloads(result);
-      try {
-        payloads.forEach((payload, id) => {
-          try {
-            if (id === this.ownId) {
-              // add our own contribution to the aggregator, which takes a copy
-              this.aggregator.add(
-                this.ownId,
-                payload,
-                aggregationRound,
-                communicationRound,
-              );
-              return;
-            }
+      payloads.forEach((payload, id) => {
+        if (id === this.ownId) {
+          // add our own contribution to the aggregator
+          this.aggregator.add(
+            this.ownId,
+            payload,
+            aggregationRound,
+            communicationRound,
+          );
+          return;
+        }
 
-            const peer = connections.get(id);
-            if (peer === undefined) return;
+        const peer = connections.get(id);
+        if (peer === undefined) return;
 
-            const encoded = weightsEncode(payload);
+        const encoded = weightsEncode(payload);
 
-            const msg: messages.PeerMessage = {
-              type: MType.Payload,
-              peer: id,
-              aggregationRound,
-              communicationRound,
-              payload: encoded,
-            };
+        const msg: messages.PeerMessage = {
+          type: MType.Payload,
+          peer: id,
+          aggregationRound,
+          communicationRound,
+          payload: encoded,
+        };
 
-            peer.send(msg);
+        peer.send(msg);
 
-            debug(
-              `[${shortenId(this.ownId)}] send weight update to peer ${shortenId(msg.peer)}` +
-                ` for round (%d, %d)`,
-              aggregationRound,
-              communicationRound,
-            );
-          } finally {
-            payload.dispose();
-          }
-        });
-      } catch (e) {
-        disposeResult();
-        throw e;
-      }
+        debug(
+          `[${shortenId(this.ownId)}] send weight update to peer ${shortenId(msg.peer)}` +
+            ` for round (%d, %d)`,
+          aggregationRound,
+          communicationRound,
+        );
+      });
       // Wait for aggregation before proceeding to the next communication round.
       // The current result will be used as payload for the eventual next communication round.
       // By the timeout, every contribution has been received or given up on,
@@ -602,11 +577,8 @@ export class DecentralizedClient extends Client<"decentralized"> {
             `[${shortenId(this.ownId)}] while waiting for aggregation: %o`,
             e,
           );
-        disposeResult();
-        return weights.clone();
+        return weights;
       }
-      // the previous result has been sent, it is replaced by the new aggregation
-      disposeResult();
       result = aggregated;
 
       // There is at least one communication round remaining
@@ -615,10 +587,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
         this.aggregationResult = this.aggregator.getPromiseForAggregation();
       }
     }
-    const aggregationResult = await this.aggregationResult;
-    // on the normal path, the last result is the final aggregation itself
-    if (result !== aggregationResult) disposeResult();
-    return aggregationResult;
+    return this.aggregationResult;
   }
 
   /**
@@ -658,21 +627,17 @@ export class DecentralizedClient extends Client<"decentralized"> {
       return;
     }
 
-    const modelCopy = model.clone();
-    const encoded = weightsEncode(modelCopy);
     const message: messages.SharedModel = {
       type: MType.SharedModel,
-      model: encoded,
+      model: weightsEncode(model),
     };
     newcomerConn.send(message);
-    modelCopy.dispose();
   }
 
   // Resolve the round finished promise and reset related state
   override finishRound(latestWeights: WeightsContainer): void {
     // Set the new latest model
-    this.#latestModel?.dispose();
-    this.#latestModel = latestWeights.clone();
+    this.#latestModel = latestWeights;
 
     // Mark round as finished so that model synchronization can proceed
     this.#resolveRoundFinished?.();

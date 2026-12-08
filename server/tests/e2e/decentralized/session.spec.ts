@@ -72,16 +72,15 @@ describe("end-to-end decentralized session", () => {
         // what their next "local training" would snapshot, and what a newcomer
         // syncing now receives.
         const boundaryAfterLastRound = await Promise.all(
-          [discoUser1, discoUser2].map(async (disco) =>
-            (await disco.trainer.model.getWeights()).clone(),
+          [discoUser1, discoUser2].map((disco) =>
+            disco.trainer.model.getWeights(),
           ),
         );
 
         const waitForModelSynced = Promise.race([
           new Promise<WeightsContainer>((resolve) => {
             discoUser3.on("modelSynced", (weights) => {
-              // the event only lends the weights
-              if (weights !== undefined) resolve(weights.clone());
+              if (weights !== undefined) resolve(weights);
             });
           }),
           new Promise<never>((_, reject) =>
@@ -127,13 +126,7 @@ describe("end-to-end decentralized session", () => {
           generatorUser2.next(),
         ]);
         expect(user3Round.done).to.be.false;
-
-        boundaryAfterLastRound.forEach((model) => model.dispose());
-        syncedWeights.dispose();
       } finally {
-        // release the recorded models, they are not part of what we measure
-        modelsUser1.dispose();
-        modelsUser2.dispose();
         // Close clients if not already done
         await discoUser1.close().catch(() => {});
         await discoUser2.close().catch(() => {});

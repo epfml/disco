@@ -1,4 +1,3 @@
-import * as tf from "@tensorflow/tfjs";
 import { assert, describe, it } from "vitest";
 
 import { WeightsContainer } from "#weights/index";
@@ -26,15 +25,13 @@ describe("weights", () => {
     ["NaN dimension", [Number.NaN]],
   ];
   for (const [name, shape] of malformedShapes)
-    it(`rejects ${name} without leaking tensors`, () => {
+    it(`rejects ${name}`, () => {
       const encoded = encodeGeneric([
         { shape: [1], data: new Float32Array([1]) },
         { shape: [2], data: new Float32Array([1, 2]) },
         { shape, data: new Float32Array([1, 2]) },
       ]);
 
-      const before = tf.memory().numTensors;
       assert.throws(() => decode(encoded));
-      assert.equal(tf.memory().numTensors, before);
     });
 });

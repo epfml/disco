@@ -42,9 +42,6 @@ describe("end-to-end decentralized memory", () => {
 
         expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
       } finally {
-        // release the recorded models, they are not part of what we measure
-        modelsUser1.dispose();
-        modelsUser2.dispose();
         await discoUser1.close().catch(() => {});
         await discoUser2.close().catch(() => {});
       }
@@ -170,9 +167,6 @@ describe("end-to-end decentralized memory", () => {
           memoryBeforeMeasuredRounds.numBytes,
         );
       } finally {
-        // release the recorded models, they are not part of what we measure
-        modelsUser1.dispose();
-        modelsUser2.dispose();
         await Promise.all([
           discoUser1.close().catch(() => {}),
           discoUser2.close().catch(() => {}),

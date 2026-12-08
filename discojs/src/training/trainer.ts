@@ -133,7 +133,6 @@ export class Trainer<D extends DataType, N extends Network> {
   }
 
   [Symbol.dispose](): void {
-    this.#previousRoundWeights?.dispose();
     this.#previousRoundWeights = undefined;
 
     this.#model?.[Symbol.dispose]();
@@ -187,7 +186,6 @@ export class Trainer<D extends DataType, N extends Network> {
         this.#bftClippingRadius !== undefined
       ) {
         // Store the clean weight before starting the communication
-        this.#previousRoundWeights?.dispose();
         this.#previousRoundWeights = await this.model.getWeights();
       }
 
@@ -244,7 +242,6 @@ export class Trainer<D extends DataType, N extends Network> {
           this.#privacy !== undefined ||
           this.#bftClippingRadius !== undefined
         ) {
-          this.#previousRoundWeights?.dispose();
           this.#previousRoundWeights = await this.model.getWeights();
         }
 
@@ -424,17 +421,12 @@ export class Trainer<D extends DataType, N extends Network> {
           throw new Error("previous round weights were not set");
 
         const previousRoundWeights = this.#previousRoundWeights;
-        const roundUpdate = roundWeights.sub(previousRoundWeights);
-        try {
-          this.#weightNormHistory = appendWeightHistory(
-            this.#weightNormHistory,
-            roundUpdate.norms(),
-          );
-        } finally {
-          roundUpdate.dispose();
-        }
+        this.#weightNormHistory = appendWeightHistory(
+          this.#weightNormHistory,
+          roundWeights.sub(previousRoundWeights).norms(),
+        );
 
-        const privateRoundWeights = applyOptimalPrivacy(
+        roundWeights = applyOptimalPrivacy(
           previousRoundWeights,
           roundWeights,
           this.#privacy,
@@ -442,27 +434,20 @@ export class Trainer<D extends DataType, N extends Network> {
           totalRound,
           this.#bftClippingRadius,
         );
-        roundWeights.dispose();
-        roundWeights = privateRoundWeights;
       }
 
       const networkWeights =
         await this.#client.onRoundEndCommunication(roundWeights);
-      try {
-        this.model.setWeights(networkWeights);
-        // Currently only does something for decentralized clients
-        // Save weights and cleanup state
-        this.#client.finishRound(networkWeights);
-      } finally {
-        networkWeights.dispose();
-      }
+      this.model.setWeights(networkWeights);
+      // Currently only does something for decentralized clients
+      // Save weights and cleanup state
+      this.#client.finishRound(networkWeights);
 
       return validationDataset !== undefined
         ? await this.model.evaluate(validationDataset)
         : undefined;
     } finally {
-      roundWeights.dispose();
-      this.#previousRoundWeights?.dispose();
+      // Drop the CPU copy of the model rather than holding it through validation
       this.#previousRoundWeights = undefined;
     }
   }
@@ -521,51 +506,24 @@ function applyOptimalPrivacy(
     });
 
     const previousEpochWeights = previous ?? current.zerosLike();
-    try {
-      const weightsProgress = current.sub(previousEpochWeights);
-      try {
-        const noisyProgress = privacy.addOptimalNoise(
-          weightsProgress,
-          epsilon,
-          delta,
-          effectiveRadius,
-        );
-        try {
-          ret = previousEpochWeights.add(noisyProgress);
-        } finally {
-          noisyProgress.dispose();
-        }
-      } finally {
-        weightsProgress.dispose();
-      }
-    } finally {
-      if (previous === undefined) previousEpochWeights.dispose();
-    }
+    const noisyProgress = privacy.addOptimalNoise(
+      current.sub(previousEpochWeights),
+      epsilon,
+      delta,
+      effectiveRadius,
+    );
+    ret = previousEpochWeights.add(noisyProgress);
   }
   // Clipping radius for BFT if DP didn't already clip
   else if (bftClippingRadius !== undefined) {
     // might need to change the variable name
     const previousRoundWeights = previous ?? current.zerosLike();
-    try {
-      const weightsProgress = current.sub(previousRoundWeights);
-      try {
-        const clippedProgress = privacy.clipNorm(
-          weightsProgress,
-          Repeat(bftClippingRadius)
-            .take(weightsProgress.weights.length)
-            .toArray(),
-        );
-        try {
-          ret = previousRoundWeights.add(clippedProgress);
-        } finally {
-          clippedProgress.dispose();
-        }
-      } finally {
-        weightsProgress.dispose();
-      }
-    } finally {
-      if (previous === undefined) previousRoundWeights.dispose();
-    }
+    const weightsProgress = current.sub(previousRoundWeights);
+    const clippedProgress = privacy.clipNorm(
+      weightsProgress,
+      Repeat(bftClippingRadius).take(weightsProgress.weights.length).toArray(),
+    );
+    ret = previousRoundWeights.add(clippedProgress);
   }
   return ret;
 }

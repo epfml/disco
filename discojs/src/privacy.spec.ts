@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { WeightsContainer } from "#weights/index";
 import { clipNorm, addOptimalNoise, getClippingRadius } from "#root/privacy";
-import * as tf from "@tensorflow/tfjs";
 import { List } from "immutable";
 
 function WSIntoArrays(ws: WeightsContainer): number[][] {
@@ -31,9 +30,7 @@ describe("clipNorm", () => {
     ]);
   });
 
-  it("does not leak intermediate tensors nor dispose its input", () => {
-    const baseline = tf.memory().numTensors;
-
+  it("does not alias its input", () => {
     // one layer above the radius (clipped), one within it (kept as-is)
     const input = WeightsContainer.of([2], [0, 6]);
     const result = clipNorm(input, [1, 10]);
@@ -43,8 +40,6 @@ describe("clipNorm", () => {
       expect(w.data).not.toBe(input.weights[i].data),
     );
     expect(WSIntoArrays(result)).toEqual([[1], [0, 6]]);
-    result.dispose();
-    expect(tf.memory().numTensors).toBe(baseline);
   });
 });
 
@@ -70,9 +65,7 @@ describe("addOptimalNoise", () => {
     expect(Number.isFinite(resultArrays[1][1])).toBe(true);
   });
 
-  it("does not leak intermediate tensors nor dispose its input", () => {
-    const baseline = tf.memory().numTensors;
-
+  it("does not alias its input", () => {
     const input = WeightsContainer.of([3, 4], [0, 6]);
     const result = addOptimalNoise(input, 1, 1e-5, [5, 3]);
 
@@ -81,8 +74,6 @@ describe("addOptimalNoise", () => {
       expect(w.data).not.toBe(input.weights[i].data),
     );
     expect(WSIntoArrays(result).flat().every(Number.isFinite)).toBe(true);
-    result.dispose();
-    expect(tf.memory().numTensors).toBe(baseline);
   });
   it("adds noise of the calibrated standard deviation", () => {
     const size = 10_000;
@@ -94,8 +85,6 @@ describe("addOptimalNoise", () => {
     const input = WeightsContainer.of(new Float32Array(size));
     const result = addOptimalNoise(input, epsilon, delta, [radius]);
     const [noise] = WSIntoArrays(result);
-    input.dispose();
-    result.dispose();
 
     const mean = noise.reduce((acc, x) => acc + x, 0) / size;
     const std = Math.sqrt(
