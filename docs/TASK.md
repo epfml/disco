@@ -195,6 +195,46 @@ export const customTask: TaskProvider = {
 
 The `Task` interface has three fields: a mandatory `id` (of `string` type), an optional `displayInformation`, and an optional `trainingInformation`. The interfaces for the optional fields are [`DisplayInformation`](../discojs/src/task/display_information.ts) and [`TrainingInformation`](../discojs/src/task/training_information.ts).
 
+#### Collaborative training configuration (three axes)
+
+`TrainingInformation` separates cross-client aggregation, local optimization, and pre-communication transforms into three orthogonal fields that compose freely:
+
+- **`aggregation`** (required): controls how received updates are combined across participants:
+  - `{ strategy: "mean" }` (required for `scheme: "local"`; supported by `federated` and `decentralized`)
+  - `{ strategy: "byzantine", params?: { clippingRadius, maxIterations, beta } }` (`federated` and `decentralized`)
+  - `{ strategy: "secure", params?: { maxShareValue } }` (`decentralized` only)
+- **`training`** (optional): controls local optimization on each client:
+  - `strategy`: `{ name: "standard" }` (default when omitted) or `{ name: "fedprox", params?: { mu } }` (default `mu: 0.01`)
+  - `learningRate`: optional positive in-place optimizer learning rate override
+  - `goldfishLoss`: optional `{ enabled, k?, h?, padTokenId? }` token-dropping loss configuration for `GPT` tasks
+- **`precommunication`** (optional, `federated` and `decentralized` only): controls transforms around weight exchange:
+  - `privacy`: optional `{ clippingRadius?, epsilon, delta }` for local differential privacy
+
+For example, combining FedProx local regularization with Byzantine-robust aggregation and Differential Privacy in a federated task:
+
+```ts
+trainingInformation: {
+  scheme: "federated",
+  minNbOfParticipants: 2,
+  epochs: 10,
+  roundDuration: 2,
+  validationSplit: 0.2,
+  batchSize: 16,
+  tensorBackend: "tfjs",
+  aggregation: {
+    strategy: "byzantine",
+    params: { clippingRadius: 1.0, maxIterations: 1, beta: 0.9 },
+  },
+  training: {
+    strategy: { name: "fedprox", params: { mu: 0.05 } },
+  },
+  precommunication: {
+    privacy: { clippingRadius: 1, epsilon: 2, delta: 1e-5 },
+  },
+  // plus modality-specific fields (e.g., inputColumns, outputColumn)
+}
+```
+
 ### Preprocessing
 
 In the Task object we can optionally choose to add preprocessing functions. Preprocessing is defined [here](../discojs/src/dataset/data/preprocessing.ts),
