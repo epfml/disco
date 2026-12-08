@@ -1,6 +1,11 @@
+import { Set } from "immutable";
+
 import type { DataType, Network } from "#types/index";
-import type { AggregationConfig, Task } from "#task/index";
-import { parseAggregationConfig } from "#task/index";
+import type { AggregationConfig, AggregationStrategy, Task } from "#task/index";
+import {
+  AGGREGATION_STRATEGIES_BY_SCHEME,
+  parseAggregationConfig,
+} from "#task/index";
 import type { Aggregator } from "#aggregator/aggregator";
 import type { MultiRoundAggregator } from "#aggregator/multiround";
 import { MeanAggregator } from "#aggregator/mean";
@@ -22,9 +27,9 @@ type AggregatorOptions = Partial<
 /**
  * Initializes an aggregator according to the task definition, the training scheme and the aggregator parameters.
  * Here is the ordered list of parameters used to define the aggregator and its default behavior:
- * task.trainingInformation.aggregationStrategy > options.scheme > task.trainingInformation.scheme
+ * task.trainingInformation.aggregation > options.scheme > task.trainingInformation.scheme
  *
- * If `task.trainingInformation.aggregationStrategy` is defined, we initialize the chosen aggregator with `options` parameter values.
+ * If `task.trainingInformation.aggregation` is defined, we initialize the chosen aggregator with `options` parameter values.
  * Otherwise, we default to a MeanAggregator for both training schemes.
  *
  * For the MeanAggregator we rely on `options.scheme` and fallback on `task.trainingInformation.scheme` to infer default values.
@@ -46,15 +51,24 @@ export function getAggregator(
   const scheme = options.scheme ?? task.trainingInformation.scheme;
   const aggregationConfig = parseAggregationConfig(task.trainingInformation);
 
-  if (aggregationConfig.aggregationStrategy === "secure") {
-    if (scheme !== "decentralized") {
+  if (scheme === "local") {
+    if (aggregationConfig.strategy !== "mean") {
       throw new Error(
-        "secure aggregation is currently supported for decentralized only",
+        `${aggregationConfig.strategy} aggregation is not supported for local training`,
       );
     }
-    return new SecureAggregator(
-      aggregationConfig.aggregationParams.maxShareValue,
+  } else if (
+    !Set<AggregationStrategy>(AGGREGATION_STRATEGIES_BY_SCHEME[scheme]).has(
+      aggregationConfig.strategy,
+    )
+  ) {
+    throw new Error(
+      `${aggregationConfig.strategy} aggregation is not supported for ${scheme} training`,
     );
+  }
+
+  if (aggregationConfig.strategy === "secure") {
+    return new SecureAggregator(aggregationConfig.params.maxShareValue);
   }
 
   // If options are not specified, we default to expecting a contribution from all peers, so we set the threshold to 100%
@@ -102,10 +116,9 @@ function getMultiRoundAggregator(
 ): MultiRoundAggregator {
   const { roundCutOff, threshold, thresholdType } = options;
 
-  switch (aggregationConfig.aggregationStrategy) {
+  switch (aggregationConfig.strategy) {
     case "byzantine": {
-      const { clippingRadius, maxIterations, beta } =
-        aggregationConfig.aggregationParams;
+      const { clippingRadius, maxIterations, beta } = aggregationConfig.params;
 
       return new ByzantineRobustAggregator(
         roundCutOff,

@@ -3,9 +3,9 @@ export type { TaskProvider } from "./task_provider.js";
 export {
   TrainingInformation,
   aggregationConfigSchema,
+  federatedAggregationConfigSchema,
   parseAggregationConfig,
-  FEDERATED_AGGREGATION_STRATEGIES,
-  DECENTRALIZED_AGGREGATION_STRATEGIES,
+  AGGREGATION_STRATEGIES_BY_SCHEME,
 } from "./training_information.js";
 export type {
   AggregationConfig,

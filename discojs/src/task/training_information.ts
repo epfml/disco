@@ -3,67 +3,75 @@ import { z } from "zod";
 import type { DataType, Network } from "#types/index";
 import { Tokenizer } from "#models/index";
 
-const privacySchema = z.object({
-  // reduce training accuracy and improve privacy.
-  differentialPrivacy: z
-    .object({
-      // maximum weights difference between each epoch, used for differential privacy
-      clippingRadius: z.number().positive().default(1),
-      // privacy budget, used to compute the variance of Gaussian noise
-      epsilon: z.number().positive(),
-      // small probability that the privacy guarantee may not hold
-      delta: z.number().gt(0).lt(1),
-    })
-    .optional(),
+const privacyConfigSchema = z.strictObject({
+  // maximum weights difference between each round, used for differential privacy
+  clippingRadius: z.number().positive().default(1),
+  // privacy budget, used to compute the variance of Gaussian noise
+  epsilon: z.number().positive(),
+  // small probability that the privacy guarantee may not hold
+  delta: z.number().gt(0).lt(1),
 });
 
-export const aggregationConfigSchema = z.discriminatedUnion(
-  "aggregationStrategy",
-  [
-    z.object({
-      aggregationStrategy: z.literal("mean"),
-      aggregationParams: z.undefined().optional(),
-    }),
-    z.object({
-      aggregationStrategy: z.literal("byzantine"),
-      aggregationParams: z
-        .strictObject({
-          clippingRadius: z.number().positive().default(1.0),
-          maxIterations: z.number().int().positive().default(1),
-          beta: z.number().min(0).max(1).default(0.9),
-        })
-        .default({ clippingRadius: 1.0, maxIterations: 1, beta: 0.9 }),
-    }),
-    z.object({
-      aggregationStrategy: z.literal("secure"),
-      aggregationParams: z
-        .strictObject({
-          maxShareValue: z.number().positive().int().default(100),
-        })
-        .default({ maxShareValue: 100 }),
-    }),
-  ],
+const precommunicationConfigSchema = z
+  .strictObject({
+    // reduce training accuracy and improve privacy
+    privacy: privacyConfigSchema.optional(),
+  })
+  .transform((o) => (o.privacy === undefined ? undefined : o));
+
+// Accept {} for uniform { strategy/name, params } parsing while rejecting unknown keys
+const emptyParametersSchema = z
+  .strictObject({})
+  .transform(() => undefined)
+  .optional();
+
+const meanAggregationConfigSchema = z.strictObject({
+  strategy: z.literal("mean"),
+  params: emptyParametersSchema,
+});
+
+const byzantineAggregationConfigSchema = z.strictObject({
+  strategy: z.literal("byzantine"),
+  params: z
+    .strictObject({
+      clippingRadius: z.number().positive().default(1.0),
+      maxIterations: z.number().int().positive().default(1),
+      beta: z.number().min(0).max(1).default(0.9),
+    })
+    .default({ clippingRadius: 1.0, maxIterations: 1, beta: 0.9 }),
+});
+
+const secureAggregationConfigSchema = z.strictObject({
+  strategy: z.literal("secure"),
+  params: z
+    .strictObject({
+      maxShareValue: z.number().positive().int().default(100),
+    })
+    .default({ maxShareValue: 100 }),
+});
+
+export const federatedAggregationConfigSchema = z.discriminatedUnion(
+  "strategy",
+  [meanAggregationConfigSchema, byzantineAggregationConfigSchema],
 );
 
+export const aggregationConfigSchema = z.discriminatedUnion("strategy", [
+  meanAggregationConfigSchema,
+  byzantineAggregationConfigSchema,
+  secureAggregationConfigSchema,
+]);
+
 export type AggregationConfig = z.infer<typeof aggregationConfigSchema>;
-export type AggregationStrategy = AggregationConfig["aggregationStrategy"];
+export type AggregationStrategy = AggregationConfig["strategy"];
 
-export const FEDERATED_AGGREGATION_STRATEGIES = ["byzantine", "mean"] as const;
-export const DECENTRALIZED_AGGREGATION_STRATEGIES = [
-  ...FEDERATED_AGGREGATION_STRATEGIES,
-  "secure",
-] as const;
-
-const nonLocalNetworkSchema = z
-  .object({
-    // minimum number of participants required to train collaboratively
-    // In decentralized Learning the default is 3, in federated learning it is 2
-    minNbOfParticipants: z.number().positive().int(),
-    privacy: privacySchema
-      .transform((o) => (o.differentialPrivacy === undefined ? undefined : o))
-      .optional(),
-  })
-  .and(aggregationConfigSchema);
+/** Supported aggregation strategies for each collaborative training scheme. */
+export const AGGREGATION_STRATEGIES_BY_SCHEME = {
+  federated: ["mean", "byzantine"],
+  decentralized: ["mean", "byzantine", "secure"],
+} as const satisfies Record<
+  Exclude<Network, "local">,
+  readonly AggregationStrategy[]
+>;
 
 export namespace TrainingInformation {
   export const baseSchema = z.object({
@@ -127,33 +135,42 @@ export namespace TrainingInformation {
     }),
   } satisfies Record<DataType, unknown>;
 
+  const legacyPrivacyField = z
+    .never({
+      error: "legacy 'privacy' field was moved to 'precommunication.privacy'",
+    })
+    .optional();
+
   export const networkToSchema = {
-    decentralized: z
-      .object({
-        scheme: z.literal("decentralized"),
-        aggregationStrategy: z.literal(DECENTRALIZED_AGGREGATION_STRATEGIES),
+    decentralized: z.object({
+      scheme: z.literal("decentralized"),
+      // minimum number of participants required to train collaboratively
+      // In decentralized Learning the default is 3, in federated learning it is 2
+      minNbOfParticipants: z.number().positive().int(),
+      aggregation: aggregationConfigSchema,
+      precommunication: precommunicationConfigSchema.optional(),
+      privacy: legacyPrivacyField,
 
-        // Maximum number of retries for connection failures
-        maxConnectionRetry: z.number().nonnegative().int().default(3),
+      // Maximum number of retries for connection failures
+      maxConnectionRetry: z.number().nonnegative().int().default(3),
 
-        // Maximum time for waiting peer connection
-        maxPeerConnectionTime: z.number().nonnegative().int().default(60_000),
+      // Maximum time for waiting peer connection
+      maxPeerConnectionTime: z.number().nonnegative().int().default(60_000),
 
-        // Maximum time for waiting for the latest model syncing
-        // (used when new client joins in the middle of the training)
-        maxModelSyncTime: z.number().nonnegative().int().default(30_000),
-      })
-      .and(nonLocalNetworkSchema),
-    federated: z
-      .object({
-        scheme: z.literal("federated"),
-        aggregationStrategy: z.literal(FEDERATED_AGGREGATION_STRATEGIES),
-      })
-      .and(nonLocalNetworkSchema),
+      // Maximum time for waiting for the latest model syncing
+      // (used when new client joins in the middle of the training)
+      maxModelSyncTime: z.number().nonnegative().int().default(30_000),
+    }),
+    federated: z.object({
+      scheme: z.literal("federated"),
+      minNbOfParticipants: z.number().positive().int(),
+      aggregation: federatedAggregationConfigSchema,
+      precommunication: precommunicationConfigSchema.optional(),
+      privacy: legacyPrivacyField,
+    }),
     local: z.object({
       scheme: z.literal("local"),
-      aggregationStrategy: z.literal("mean"),
-      aggregationParams: z.undefined().optional(),
+      aggregation: meanAggregationConfigSchema,
     }),
   } satisfies Record<Network, unknown>;
 }
@@ -169,13 +186,7 @@ export type TrainingInformation<
  * Validates and resolves default aggregator parameters from training information.
  */
 export function parseAggregationConfig(
-  info: Pick<
-    TrainingInformation<DataType, Network>,
-    "aggregationStrategy" | "aggregationParams"
-  >,
+  info: Pick<TrainingInformation<DataType, Network>, "aggregation">,
 ): AggregationConfig {
-  return aggregationConfigSchema.parse({
-    aggregationStrategy: info.aggregationStrategy,
-    aggregationParams: info.aggregationParams,
-  });
+  return aggregationConfigSchema.parse(info.aggregation);
 }

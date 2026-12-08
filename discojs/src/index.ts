@@ -73,8 +73,8 @@ export {
   Task,
   TrainingInformation,
   aggregationConfigSchema,
-  FEDERATED_AGGREGATION_STRATEGIES,
-  DECENTRALIZED_AGGREGATION_STRATEGIES,
+  federatedAggregationConfigSchema,
+  AGGREGATION_STRATEGIES_BY_SCHEME,
   pushTask,
   fetchTasks,
 } from "./task/index.js";

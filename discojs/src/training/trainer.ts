@@ -38,17 +38,21 @@ function appendWeightHistory(
   }, weightNormHistory);
 }
 
+type PrivacyConfig = NonNullable<
+  NonNullable<
+    Task<
+      DataType,
+      "decentralized" | "federated"
+    >["trainingInformation"]["precommunication"]
+  >["privacy"]
+>;
+
 /** Train a model and exchange with others **/
 export class Trainer<D extends DataType, N extends Network> {
   readonly #client: Client<N>;
   readonly #roundDuration: number;
   readonly #epochs: number;
-  readonly #privacy:
-    | Task<
-        DataType,
-        "decentralized" | "federated"
-      >["trainingInformation"]["privacy"]
-    | undefined;
+  readonly #privacy: PrivacyConfig | undefined;
   #model: Model<D> | undefined;
   #training?: AsyncGenerator<
     AsyncGenerator<AsyncGenerator<BatchLogs, EpochLogs>, RoundLogs>,
@@ -78,8 +82,8 @@ export class Trainer<D extends DataType, N extends Network> {
     this.#roundIterations = task.trainingInformation.roundIterations;
     this.#validationFrequency = task.trainingInformation.validationFrequency;
     this.#validationMode = task.trainingInformation.validationMode ?? "before";
-    if ("privacy" in task.trainingInformation)
-      this.#privacy = task.trainingInformation.privacy;
+    if ("precommunication" in task.trainingInformation)
+      this.#privacy = task.trainingInformation.precommunication?.privacy;
 
     if (
       this.#roundIterations !== undefined &&
@@ -216,7 +220,7 @@ export class Trainer<D extends DataType, N extends Network> {
       throw new Error("roundIterations was not set");
 
     const totalRound =
-      this.#privacy?.differentialPrivacy === undefined
+      this.#privacy === undefined
         ? Number.MAX_SAFE_INTEGER
         : Math.max(
             1,
@@ -465,69 +469,53 @@ export class Trainer<D extends DataType, N extends Network> {
 async function applyOptimalPrivacy(
   previous: WeightsContainer | undefined,
   current: WeightsContainer,
-  options:
-    | Exclude<
-        Task<
-          DataType,
-          "decentralized" | "federated"
-        >["trainingInformation"]["privacy"],
-        undefined
-      >
-    | undefined,
+  dpOptions: PrivacyConfig,
   weightNormHistory: WeightNormHistory,
   totalRound: number,
 ): Promise<WeightsContainer> {
-  let ret = current;
-  const dpOptions = options?.differentialPrivacy;
+  const dpDefaultRadius = dpOptions.clippingRadius; // options.dpDefaultClippingRadius should be a number
 
-  // Adding Gaussian noise for DP
-  if (dpOptions !== undefined) {
-    const dpDefaultRadius = dpOptions.clippingRadius; // options.dpDefaultClippingRadius should be a number
+  // Divide privacy budget across all rounds (conservative composition)
+  const delta = dpOptions.delta / totalRound;
+  const epsilon = dpOptions.epsilon / totalRound;
 
-    // Divide privacy budget across all rounds (conservative composition)
-    const delta = dpOptions.delta / totalRound;
-    const epsilon = dpOptions.epsilon / totalRound;
+  const dpClippingRadius = privacy.getClippingRadius(
+    weightNormHistory,
+    dpDefaultRadius,
+  );
 
-    const dpClippingRadius = privacy.getClippingRadius(
-      weightNormHistory,
-      dpDefaultRadius,
-    );
+  const sigmas = dpClippingRadius.map(
+    (r) => (2 * r * Math.sqrt(2 * Math.log(1.25 / delta))) / epsilon,
+  );
+  debug("DP applied: %O", {
+    totalRound,
+    epsilon,
+    delta,
+    radiusMin: Math.min(...dpClippingRadius),
+    radiusMax: Math.max(...dpClippingRadius),
+    sigmaMin: Math.min(...sigmas),
+    sigmaMax: Math.max(...sigmas),
+  });
 
-    const sigmas = dpClippingRadius.map(
-      (r) => (2 * r * Math.sqrt(2 * Math.log(1.25 / delta))) / epsilon,
-    );
-    debug("DP applied: %O", {
-      totalRound,
-      epsilon,
-      delta,
-      radiusMin: Math.min(...dpClippingRadius),
-      radiusMax: Math.max(...dpClippingRadius),
-      sigmaMin: Math.min(...sigmas),
-      sigmaMax: Math.max(...sigmas),
-    });
-
-    const previousEpochWeights =
-      previous ?? current.map((w) => tf.zerosLike(w));
+  const previousEpochWeights = previous ?? current.map((w) => tf.zerosLike(w));
+  try {
+    const weightsProgress = current.sub(previousEpochWeights);
     try {
-      const weightsProgress = current.sub(previousEpochWeights);
+      const noisyProgress = await privacy.addOptimalNoise(
+        weightsProgress,
+        epsilon,
+        delta,
+        dpClippingRadius,
+      );
       try {
-        const noisyProgress = await privacy.addOptimalNoise(
-          weightsProgress,
-          epsilon,
-          delta,
-          dpClippingRadius,
-        );
-        try {
-          ret = previousEpochWeights.add(noisyProgress);
-        } finally {
-          noisyProgress.dispose();
-        }
+        return previousEpochWeights.add(noisyProgress);
       } finally {
-        weightsProgress.dispose();
+        noisyProgress.dispose();
       }
     } finally {
-      if (previous === undefined) previousEpochWeights.dispose();
+      weightsProgress.dispose();
     }
+  } finally {
+    if (previous === undefined) previousEpochWeights.dispose();
   }
-  return ret;
 }
