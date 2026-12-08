@@ -91,6 +91,34 @@ export default defineConfigWithVueTs(
     },
   },
   {
+    // Weights, aggregation and privacy must not depend on TF.js so that the
+    // model backend can be swapped for Burn (docs/BURN_TRANSITION.md).
+    // Only direct imports are caught: importing a module that imports TF.js still loads it.
+    // The typescript-eslint variant is a separate rule, so it doesn't replace
+    // the patterns of the core `no-restricted-imports` above for these files.
+    files: [
+      "discojs/src/weights/**",
+      "discojs/src/aggregator/**",
+      "discojs/src/privacy{,.spec}.ts",
+      "discojs/src/serialization/weights{,.spec}.ts",
+      "discojs/src/utils/random{,.spec}.ts",
+    ],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@tensorflow/*"],
+              message:
+                "Weights, aggregators and privacy must not depend on TF.js. Convert at the model boundary, in models/tfjs_weights.ts.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // barrel files in discojs should contain only re-exports, and no `export *`
     files: ["discojs/**/index.ts"],
     rules: {

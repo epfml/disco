@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Phase 0 weights benchmark</title>
+<pre id="out"></pre>
+<script>
+  // ?build=tfjs or ?build=plain picks the bundle setup.sh built
+  const build = new URLSearchParams(location.search).get("build");
+  const script = document.createElement("script");
+  script.src = `dist-${build}/bench.js`;
+  document.body.append(script);
+</script>

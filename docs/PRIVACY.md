@@ -72,6 +72,8 @@ To carefully calibrate the smallest possible noise for a given privacy guarantee
 2.  We add the calibrated noise to the current weight update and share it with the server.
 3.  We store the weight update before noise addition to use for calibrating the clipping radius in the next round.
 
+The noise is Gaussian, drawn from the platform's cryptographic source (`crypto.getRandomValues`, in `utils/random.ts`): with a predictable generator, the noise could be predicted and removed from an update. The Box–Muller transform turns 32-bit uniform values into normal ones, so samples are bounded by about 6.7 standard deviations. A normal variable exceeds that with probability about $3 \cdot 10^{-11}$.
+
 ## Secure aggregation through MPC
 
 DISCO protects the clients' data from inference attacks based on the model updates shared by the clients, by ensuring that an individual client's model update is never revealed. This is achieved by secure update aggregation, where multiple clients use secure multiparty computation (MPC) to jointly compute the sum of their model updates without revealing the summands.
@@ -119,12 +121,12 @@ The **secure aggregation procedure** consists of two rounds of all-to-all commun
 DISCO secure aggregation guarantees input privacy for a client's model updates. Other users will not be able to reconstruct a client's individual data or model updates, see [Bonawitz et al., 2017](https://doi.org/10.1145/3133956.3133982) for more details.
 
 It is worth noting that due to the current use of floating point arithmetic instead of finite fields implies an effect on the quantization of models. Alternatively quantized integer model weights (with scaling) can be used.
-Currently, the additive shares generated at step 2 are filled with floating-point values drawn uniformly at random from the interval `[-maxShareValue, +maxShareValue)`.
+Currently, the additive shares generated at step 2 are filled with float32 values drawn uniformly between `-maxShareValue` and `+maxShareValue`. Each value comes from the platform's cryptographic source (`crypto.getRandomValues`, in `utils/random.ts`), so that one share doesn't reveal the others.
 
 - If `maxShareValue` is too small, privacy is lost because larger random numbers better obfuscate the secret. Indeed, for each client A, there is one other client who can construct a (1-e)-confidence-interval of size `maxShareValue*2`, where e is also monotonically increasing in `maxShareValue`.
 - However, at the same time, as `maxShareValue` increases, the reconstruction problem becomes more ill-conditioned (subtraction of very large numbers to obtain a relatively small number). Indeed, given the finite precision of floating point number representations, every order of magnitude increase in `maxShareValue` increases the expected reconstruction error by one order of magnitude.
 
-In practice, our current implementation introduces a reconstruction error on the order of `maxShareValue*10e-8`. The default value for the `maxShareValue` is set to `100`, so the random numbers are drawn uniformly from `[-100, 100)`.
+In practice, our current implementation introduces a reconstruction error on the order of `maxShareValue*10e-8`. The default value for the `maxShareValue` is set to `100`, so the random numbers are drawn uniformly between `-100` and `100`.
 Values far outside this interval are insufficiently protected, and the aggregated model update is reconstructed with an error on the order of `10e-6`.
 
 ### User Input

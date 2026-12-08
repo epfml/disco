@@ -25,38 +25,72 @@ Breakdown of [Phase 0](./BURN_TRANSITION.md#phase-0-decouple-weights-from-tfjs):
 2. **Route all weight math through `WeightsContainer`.** Add the methods callers lack: `norms()` per layer and `norm()` in total, `zerosLike()`, `generateLike()` to build a container of the same shapes from given values, and per-layer factors in `mul()`, which no longer takes a tensor. Only the container imports TF.js. Privacy noise and secure-aggregation shares come from `crypto.getRandomValues` (`utils/random.ts`), which also fixes the non-cryptographic noise used today. See [the trade-offs](#step-2-trade-offs).
 3. **Store weights as `{ shape, data: Float32Array }`.** The container uses plain loops and the weight serializer drops TF.js. `tfjs.ts` and `gpt.ts` convert at the boundary through `models/tfjs_weights.ts`, which disposes of the tensors it builds to set weights. `equals()` and the weight `encode()` become synchronous. See [the trade-offs](#step-3-trade-offs).
 4. **Remove the memory bookkeeping.** Plain arrays need no `dispose()` or `try/finally` around weights: `WeightsContainer.dispose()` and `Aggregator.dispose()` go, with about 155 calls, 50 of them in the aggregators. So do the `clone()`s that only gave each owner its own copy to dispose, then `clone()` itself, and the 25 `tf.memory()` leak checks on weights in 8 test files. The leak checks on models stay, as models are still TF.js. See [the trade-offs](#step-4-trade-offs).
-5. **Enforce, measure, document.** An ESLint `no-restricted-imports` rule forbids `@tensorflow/*` in `weights/`, `aggregator/`, `privacy.ts` and `serialization/weights.ts`. Update [DISCOJS.md](./DISCOJS.md) (`WeightsContainer`, memory management) and [PRIVACY.md](./PRIVACY.md) (random source).
+5. **Enforce, measure, document.** An ESLint `no-restricted-imports` rule forbids `@tensorflow/*` in `weights/`, `aggregator/`, `privacy.ts`, `serialization/weights.ts` and `utils/random.ts`, which privacy and secure aggregation draw from, with their specs. Time the implementation against the build before Phase 0 (see [Performance](#performance)). Timing showed noise generation paying for a callback per value in `utils/random.ts`: its loops are now inlined. Update [DISCOJS.md](./DISCOJS.md) (`WeightsContainer`, memory management) and [PRIVACY.md](./PRIVACY.md) (random source). See [the trade-offs](#step-5-trade-offs).
 
 ## Performance
 
-Training doesn't change. Only aggregation, privacy and GPU↔CPU copies do, which take milliseconds to a second per round.
+Training doesn't change. Only aggregation, privacy and GPU↔CPU copies do, which take milliseconds to a few seconds per round.
 
-Setup: Apple M2, TF.js 4.22, 5 clients, synthetic weights split into equal flat layers. Each timing includes the GPU copies the step needs in a real round. Each timing is the mean of 3 to 50 repetitions on a single machine.
+Setup: Apple M2 with 16 GB, TF.js 4.22, Node.js 22 and Chromium, 5 clients, synthetic weights split into 10 equal flat layers. The same harness runs against `discojs` built before Phase 0 (weights as TF.js tensors, columns "TF.js") and after step 5 (plain arrays, columns "plain"). The code and raw results are in [benchmarks/phase0-weights](../benchmarks/phase0-weights/README.md). Each timing is the mean of 3 to 50 repetitions. From 25M parameters on, Node.js collects garbage before each repetition so that one repetition's garbage isn't timed in the next.
+
+Each timing includes the GPU copies the step needs in a real round:
+
+- **Averaging:** a peer decodes the 5 contributions, averages them and sets the result as the model's weights, until the GPU is done.
+- **Server averaging:** the server decodes the 5 contributions, averages them and encodes the result.
+- **Clip + noise:** the trainer reads the model's weights, clips and noises their difference with the previous round's weights, adds it back and encodes the result to send, then keeps a snapshot of the weights for the next round.
 
 ### Browser (WebGL, used by the webapp worker)
 
 | Model           | Averaging, TF.js | Averaging, plain | Clip + noise, TF.js | Clip + noise, plain |
 | --------------- | ---------------- | ---------------- | ------------------- | ------------------- |
-| 0.1M params     | 14.2 ms          | 0.8 ms           | 14 ms               | 1.6 ms              |
-| 5M (`gpt-nano`) | 58 ms            | 28 ms            | 149 ms              | 74 ms               |
-| 25M             | 296 ms           | 149 ms           | 650 ms              | 379 ms              |
+| 0.1M params     | 11 ms            | 6 ms             | 16 ms               | 1.8 ms              |
+| 5M (`gpt-nano`) | 58 ms            | 37 ms            | 142 ms              | 87 ms               |
+| 25M             | 283 ms           | 163 ms           | 676 ms              | 429 ms              |
 
-Plain arrays are about 2× faster on GPT sizes and 10× on small models: with tfjs, each contribution is uploaded to the GPU only to compute cheap operations like averaging or clipping which doesn't make up for the upload time.
+Plain arrays are 1.5–1.9× faster on GPT sizes and 9× on clip + noise for small models: with TF.js, each contribution is uploaded to the GPU only to compute cheap operations like averaging or clipping, which doesn't make up for the upload time. Repeated runs of each build stayed within 7% of each other.
 
-### Server (Node.js, federated averaging including decode and encode)
+### Server (Node.js, federated averaging)
 
-| Model        | `tfjs-node` | Plain  | TF.js CPU backend |
-| ------------ | ----------- | ------ | ----------------- |
-| 0.1M params  | 0.7 ms      | 0.7 ms | 5.9 ms            |
-| 5M           | 14 ms       | 28 ms  | 268 ms            |
-| 25M          | 44 ms       | 152 ms | 1315 ms           |
-| GPT-2 (124M) | 449 ms      | 829 ms | 7133 ms           |
+| Model        | `tfjs-node` | Plain     | TF.js CPU backend |
+| ------------ | ----------- | --------- | ----------------- |
+| 0.1M params  | 1.2 ms      | 0.8 ms    | 6.2 ms            |
+| 5M           | 19 ms       | 35 ms     | 273 ms            |
+| 25M          | 84 ms       | 171 ms    | 1372 ms           |
+| GPT-2 (124M) | 1.0–2.1 s   | 1.0–2.3 s | 8.9–9.8 s         |
 
-`tfjs-node` runs multithreaded native code, so plain loops are 2–3.5× slower. A GPT-2 round still stays under a second with 5 clients and grows linearly, to about 8 s with 50. If that matters, the aggregator can add each contribution to a running sum when it arrives instead of averaging at the end.
+`tfjs-node` runs multithreaded native code, so plain loops are about 2× slower from 5M to 25M parameters. At GPT-2 size, both are bound by memory rather than by the loops: the contributions and their decoded copies take 5 GB, and the same run varies by up to 2× on this 16 GB machine, so the two builds can't be told apart. A GPT-2 round takes 1–2 s with 5 clients and grows linearly with their number. If that matters, the aggregator can add each contribution to a running sum when it arrives instead of averaging at the end, which also holds one decoded contribution at a time instead of all of them.
+
+### CLI (Node.js, `tfjs-node`)
+
+The CLI trains on `tfjs-node`, so the trainer's privacy runs there too.
+
+| Model        | Clip + noise, TF.js | Clip + noise, plain |
+| ------------ | ------------------- | ------------------- |
+| 0.1M params  | 3.5 ms              | 2.7 ms              |
+| 5M           | 133 ms              | 130 ms              |
+| 25M          | 659 ms              | 642 ms              |
+| GPT-2 (124M) | 3.3 s               | 3.6 s               |
+
+Both builds take the same time within noise, and drawing the noise dominates in both.
+
+### Noise generation
+
+Timing the implementation showed noise generation paying for a callback per value in `utils/random.ts`. For 5M values, in Node.js:
+
+| Operation                                 | Callback per value | Inlined loops |
+| ----------------------------------------- | ------------------ | ------------- |
+| `crypto.getRandomValues` alone            | 3 ms               | 3 ms          |
+| `randomUniform` (`utils/random.ts`)       | 78 ms              | 9.5 ms        |
+| `randomNormal` (`utils/random.ts`)        | 170 ms             | 99 ms         |
+| Box–Muller on `Math.random`, inlined loop | 121 ms             | 118 ms        |
+| `norms()`                                 | 4 ms               | 4 ms          |
+| `clipNorm` (norms and scaling)            | 9 ms               | 9 ms          |
+
+The cryptographic source is cheap. `randomUniform` spent nearly all of its time calling a callback per value, so `utils/random.ts` now loops over each chunk of random words directly: uniforms are 8× faster and normals 1.7× faster, which brought clip + noise for 5M from 178 ms to 121 ms on the CPU. What remains in `randomNormal` is Box–Muller's logarithm, square root, sine and cosine. Secure aggregation draws one share per peer per round with `randomUniform`: about 0.24 s per share for GPT-2 rather than 1.9 s, extrapolating linearly.
 
 ### Other effects
 
-- **One extra GPU readback per round** when privacy or Byzantine clipping is on: the trainer's copy of the previous round's weights moves to the CPU. It's included in the browser clip + noise timings.
+- **One extra GPU readback per round** when privacy or Byzantine clipping is on: the trainer's snapshot of the weights for the next round moves to the CPU instead of staying a GPU clone. It's included in the clip + noise timings.
 
 ### Step 2 trade-offs
 
@@ -78,8 +112,15 @@ Plain arrays are about 2× faster on GPT sizes and 10× on small models: with tf
 - **Closing no longer frees the aggregator's state.** `Disco.close()` and the server's session reset used to drop buffered contributions and the Byzantine and history state. Now they stay alive as long as something references the closed `Disco` or aggregator. The webapp worker and the CLI drop that reference right after closing, so nothing is held today.
 - **Intermediates are freed when the GC decides.** Clipping diffs, noise and partial sums used to be disposed as soon as they were consumed. Now they stay allocated until collected, so peak memory during aggregation depends on GC timing rather than on the code. Centered clipping, for example, no longer frees each unclipped diff before computing the next.
 
+### Step 5 trade-offs
+
+- **Slower than `tfjs-node` on the server.** Federated averaging is about 2× slower than with `tfjs-node` from 5M to 25M parameters, and GPT-2 rounds are memory-bound either way at 1–2 s with 5 clients.
+- **Burn won't recover these costs.** [BURN_TRANSITION.md](./BURN_TRANSITION.md) draws the boundary between TypeScript and Rust at the model and its weights. Aggregation, clipping, noise and secure-aggregation shares stay plain TypeScript on `WeightsContainer` in every later phase, and the server keeps averaging in JavaScript, as the planned native build targets training in the CLI. Burn on WebGPU also still needs an asynchronous readback each round, and its CPU fallback a copy out of WebAssembly memory. The slowdowns measured here thus last after the transition unless they're addressed in TypeScript, for example with a running sum in the aggregator, or by moving the weight math into the Rust crate. The latter would bring WebAssembly SIMD and noise on WebGPU, but give up the backend independence this phase builds, and Burn's random generator would have to be replaced by a cryptographic source.
+- **The memory guide still teaches tensors.** Models, training and preprocessing still use TF.js until Phase 6, so the TF.js memory management section of DISCOJS.md stays, now scoped to them, next to a new section on plain weights. Contributors read two memory models side by side until then.
+
 ## Open points
 
 - **Numerical tolerances.** The math moved from float32 in TF.js to float64 in JavaScript, stored as float32: norms and clipping factors in step 2, the remaining arithmetic in step 3. No existing test needed a wider margin.
 - **Testing random behaviour.** A cryptographic source can't be seeded, so tests check statistics: the mean and standard deviation of 10⁴ to 10⁵ samples, within bounds about 5 standard errors wide.
 - **GPT memory.** Weights copied to the CPU each round add memory, to check on the larger GPT models.
+- **Vetted privacy noise.** Gaussian noise computed in floating point, as `utils/random.ts` does and `tf.randomNormal` did, leaks through its low-order bits and can break the differential-privacy guarantee ([Mironov, 2012](https://dl.acm.org/doi/10.1145/2382196.2382264)). A discrete Gaussian sampler avoids it ([Canonne, Kamath and Steinke, 2020](https://arxiv.org/abs/2004.00010)). No mature JavaScript library offers one, but the [OpenDP](https://opendp.org) Rust crate does. Once Phase 1 adds the Rust package, it could be compiled to WebAssembly to draw the noise, at the cost of moving privacy across the boundary between TypeScript and Rust, which this phase keeps it out of.
