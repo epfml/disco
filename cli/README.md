@@ -56,7 +56,7 @@ Non-mandatory fields will automatically use values from the task specification.
 - `validationSplit`: fraction of each client's training data used for validation, ignored when `validationDatasetPath` is set; 0 disables split-based validation
 - `validationFrequency`: how often to validate. Validate the first aggregation round and every N rounds after it; defaults to every round, 0 disables validation metrics
 - `validationMode`: when to run the validation: `before` model aggregation (default), `after`, or `both`
-- `learningRate`: override the learning rate (GPT text tasks only)
+- `learningRate`: override the optimizer learning rate
 
 ### Goldfish loss parameters (GPT text tasks only)
 

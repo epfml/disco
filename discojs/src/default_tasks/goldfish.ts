@@ -37,10 +37,12 @@ export const goldfish: TaskProvider<"text", "federated"> = {
         tokenizer: await Tokenizer.from_pretrained("Xenova/gpt2"),
         contextLength: 512,
         tensorBackend: "gpt",
-        goldfishLoss: {
-          enabled: true,
-          k: 4,
-          h: 13,
+        training: {
+          goldfishLoss: {
+            enabled: true,
+            k: 4,
+            h: 13,
+          },
         },
       },
     };
