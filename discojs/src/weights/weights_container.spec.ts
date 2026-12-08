@@ -1,168 +1,108 @@
-import * as tf from "@tensorflow/tfjs";
 import { assert, describe, it } from "vitest";
 
 import { WeightsContainer } from "#weights/index";
 
+function toArrays(ws: WeightsContainer): number[][] {
+  return ws.weights.map(({ data }) => Array.from(data));
+}
+
 describe("weights container", () => {
-  it("equals same weights within margin", async () => {
+  it("equals same weights within margin", () => {
     const a = WeightsContainer.of([1, 2], [3]);
     const b = WeightsContainer.of([1.05, 2], [3]);
 
-    assert.isTrue(await a.equals(a));
-    assert.isFalse(await a.equals(b));
-    assert.isTrue(await a.equals(b, 0.1));
-
-    a.dispose();
-    b.dispose();
+    assert.isTrue(a.equals(a));
+    assert.isFalse(a.equals(b));
+    assert.isTrue(a.equals(b, 0.1));
   });
 
-  it("doesn't equal containers of different sizes", async () => {
+  it("doesn't equal containers of different sizes", () => {
     const a = WeightsContainer.of([1], [2]);
     const b = WeightsContainer.of([1]);
 
-    assert.isFalse(await a.equals(b));
-    assert.isFalse(await b.equals(a));
-
-    a.dispose();
-    b.dispose();
+    assert.isFalse(a.equals(b));
+    assert.isFalse(b.equals(a));
   });
 
-  it("doesn't equal weights of different shapes", async () => {
-    // would be equal if broadcasted
+  it("doesn't equal weights of different shapes", () => {
+    // same values, laid out differently
+    const a = new WeightsContainer([
+      { shape: [2, 1], data: new Float32Array([1, 1]) },
+    ]);
+    const b = WeightsContainer.of([1, 1]);
+
+    assert.isFalse(a.equals(b));
+  });
+
+  it("rejects a shape that doesn't match its values", () => {
+    assert.throws(
+      () =>
+        new WeightsContainer([{ shape: [2, 2], data: new Float32Array(3) }]),
+      /doesn't match 3 values/,
+    );
+  });
+
+  it("adds and subtracts entry-wise", () => {
+    const a = WeightsContainer.of([1, 2], [3]);
+    const b = WeightsContainer.of([10, 20], [30]);
+
+    assert.deepEqual(toArrays(a.add(b)), [[11, 22], [33]]);
+    assert.deepEqual(toArrays(b.sub(a)), [[9, 18], [27]]);
+  });
+
+  it("throws on shapes it would otherwise broadcast", () => {
     const a = WeightsContainer.of([1]);
     const b = WeightsContainer.of([1, 1, 1]);
 
-    assert.isFalse(await a.equals(b));
-
-    a.dispose();
-    b.dispose();
+    assert.throws(() => a.add(b), /shape mismatch/);
+    assert.throws(() => WeightsContainer.sum([a, b]), /shape mismatch/);
+    assert.throws(() => a.sub(WeightsContainer.of([1], [2])), /count mismatch/);
   });
 
-  it("equals does not leak tensors", async () => {
+  it("sums into a new container", () => {
     const a = WeightsContainer.of([1, 2], [3]);
-    const b = WeightsContainer.of([1, 2], [4]);
 
-    const before = tf.memory().numTensors;
-    await a.equals(b);
-    await a.equals(a);
-    assert.equal(tf.memory().numTensors, before);
-
-    a.dispose();
-    b.dispose();
+    const summed = WeightsContainer.sum([a, a, a]);
+    assert.deepEqual(toArrays(summed), [[3, 6], [9]]);
+    assert.deepEqual(toArrays(a), [[1, 2], [3]]);
   });
 
-  it("reduce only keeps the result", async () => {
-    const weights = WeightsContainer.of([1], [2], [3], [4]);
-
-    const before = tf.memory().numTensors;
-    const reduced = weights.reduce((acc, t) => acc.add(t));
-    assert.equal(tf.memory().numTensors, before + 1);
-    assert.deepEqual(Array.from(await reduced.data()), [10]);
-
-    reduced.dispose();
-    weights.dispose();
-  });
-
-  it("map doesn't alias the weights", async () => {
-    const weights = WeightsContainer.of([1], [2]);
-    const expected = WeightsContainer.of([1], [2]);
-
-    const before = tf.memory().numTensors;
-    const mapped = weights.map((t) => t);
-    mapped.dispose();
-    assert.equal(tf.memory().numTensors, before);
-
-    assert.isFalse(weights.weights.some((t) => t.isDisposed));
-    assert.isTrue(await weights.equals(expected));
-
-    weights.dispose();
-    expected.dispose();
-  });
-
-  it("mapWith doesn't alias the weights", () => {
+  it("doesn't alias the weights of its operands", () => {
     const a = WeightsContainer.of([1], [2]);
-    const b = WeightsContainer.of([3], [4]);
+    const results = [
+      a.clone(),
+      a.mul(1),
+      a.add(a.zerosLike()),
+      WeightsContainer.sum([a]),
+    ];
 
-    const before = tf.memory().numTensors;
-    a.mapWith(b, (w) => w).dispose();
-    a.mapWith(b, (_, w) => w).dispose();
-    assert.equal(tf.memory().numTensors, before);
-
-    assert.isFalse(a.weights.some((t) => t.isDisposed));
-    assert.isFalse(b.weights.some((t) => t.isDisposed));
-
-    a.dispose();
-    b.dispose();
+    for (const result of results)
+      result.weights.forEach((w, i) =>
+        assert.notStrictEqual(w.data, a.weights[i].data),
+      );
   });
 
-  it("reduce doesn't alias the weights", async () => {
-    const single = WeightsContainer.of([1]);
-    const weights = WeightsContainer.of([1], [2]);
-
-    const before = tf.memory().numTensors;
-    const reducedSingle = single.reduce((acc, t) => acc.add(t));
-    const reducedFirst = weights.reduce((acc) => acc);
-    assert.equal(tf.memory().numTensors, before + 2);
-    assert.deepEqual(Array.from(await reducedSingle.data()), [1]);
-    assert.deepEqual(Array.from(await reducedFirst.data()), [1]);
-
-    reducedSingle.dispose();
-    reducedFirst.dispose();
-    assert.equal(tf.memory().numTensors, before);
-    assert.isFalse(single.weights.some((t) => t.isDisposed));
-    assert.isFalse(weights.weights.some((t) => t.isDisposed));
-
-    single.dispose();
-    weights.dispose();
-  });
-
-  it("concat doesn't alias the weights", async () => {
-    const a = WeightsContainer.of([1]);
-    const b = WeightsContainer.of([2], [3]);
-    const expected = WeightsContainer.of([1], [2], [3]);
-
-    const before = tf.memory().numTensors;
-    const concatenated = a.concat(b);
-    assert.isTrue(await concatenated.equals(expected));
-    concatenated.dispose();
-    assert.equal(tf.memory().numTensors, before);
-
-    assert.isFalse(a.weights.some((t) => t.isDisposed));
-    assert.isFalse(b.weights.some((t) => t.isDisposed));
-
-    a.dispose();
-    b.dispose();
-    expected.dispose();
-  });
-
-  it("computes per-weight and total norms", async () => {
+  it("computes per-weight and total norms", () => {
     const weights = WeightsContainer.of([3, 4], [0, 12]);
 
     assert.deepEqual(weights.norms(), [5, 12]);
     assert.equal(weights.norm(), 13);
     assert.deepEqual(WeightsContainer.of().norms(), []);
-
-    const before = tf.memory().numTensors;
-    weights.norm();
-    assert.equal(tf.memory().numTensors, before);
-    assert.isTrue(await weights.equals(WeightsContainer.of([3, 4], [0, 12])));
-
-    weights.dispose();
   });
 
-  it("multiplies by one factor per weight", async () => {
+  it("multiplies by one factor per weight", () => {
     const weights = WeightsContainer.of([1, 2], [3]);
 
     const scaled = weights.mul([2, -1]);
-    assert.isTrue(await scaled.equals(WeightsContainer.of([2, 4], [-3])));
+    assert.isTrue(scaled.equals(WeightsContainer.of([2, 4], [-3])));
     assert.throws(() => weights.mul([2]), /length mismatch/);
-
-    scaled.dispose();
-    weights.dispose();
   });
 
   it("generates weights of the same shapes", () => {
-    const weights = new WeightsContainer([tf.ones([2, 3]), tf.ones([4])]);
+    const weights = new WeightsContainer([
+      { shape: [2, 3], data: new Float32Array(6).fill(1) },
+      { shape: [4], data: new Float32Array(4).fill(1) },
+    ]);
 
     const zeros = weights.zerosLike();
     assert.deepEqual(
@@ -174,20 +114,13 @@ describe("weights container", () => {
     const generated = weights.generateLike((size, i) =>
       new Float32Array(size).fill(i + 1),
     );
-    assert.deepEqual(
-      generated.weights.map((w) => Array.from(w.dataSync())),
-      [
-        [1, 1, 1, 1, 1, 1],
-        [2, 2, 2, 2],
-      ],
-    );
+    assert.deepEqual(toArrays(generated), [
+      [1, 1, 1, 1, 1, 1],
+      [2, 2, 2, 2],
+    ]);
     assert.throws(
       () => weights.generateLike(() => new Float32Array(1)),
       /length mismatch/,
     );
-
-    zeros.dispose();
-    generated.dispose();
-    weights.dispose();
   });
 });

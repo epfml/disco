@@ -96,7 +96,7 @@ describe("end-to-end federated memory", () => {
         }
 
         // Check if two users' models converge
-        await expectWSToBeClose(
+        expectWSToBeClose(
           await discoUser1.trainer.model.getWeights(),
           await discoUser2.trainer.model.getWeights(),
         );

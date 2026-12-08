@@ -40,7 +40,7 @@ describe("end-to-end decentralized memory", () => {
 
         await Promise.all([generatorUser1.next(), generatorUser2.next()]);
 
-        await expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
+        expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
       } finally {
         // release the recorded models, they are not part of what we measure
         modelsUser1.dispose();
@@ -137,7 +137,7 @@ describe("end-to-end decentralized memory", () => {
         }
 
         // Check if two users' models converge
-        await expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
+        expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
 
         expect(measuredRoundSnapshots).to.have.lengthOf(numberOfMeasuredRounds);
 

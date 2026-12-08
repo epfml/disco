@@ -62,7 +62,7 @@ export class TrainingRouter<N extends Exclude<Network, "local">> {
       const weights = await model.getWeights();
       let encodedWeights: Encoded;
       try {
-        encodedWeights = await weightsEncode(weights);
+        encodedWeights = weightsEncode(weights);
       } catch (err) {
         debug("Failed to encode initial weights for task %s: %o", task.id, err);
         throw err;

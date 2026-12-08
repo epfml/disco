@@ -36,7 +36,7 @@ export class MeanAggregator extends MultiRoundAggregator {
     if (previous !== undefined) previous.dispose();
     this.contributions = this.contributions.setIn(
       [0, nodeId],
-      contribution.map((weight) => weight.clone()),
+      contribution.clone(),
     );
   }
 

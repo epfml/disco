@@ -145,11 +145,7 @@ export async function reachDecentralizedConsensus(
   );
 
   const consensus = consensuses[0];
-  await Promise.all(
-    consensuses.map(
-      async (current) => await expectWSToBeClose(consensus, current),
-    ),
-  );
+  consensuses.forEach((current) => expectWSToBeClose(consensus, current));
 }
 
 /**
@@ -198,7 +194,7 @@ export async function runTenCifar10Consensus(
       }),
     );
 
-    await expectAllWSToBeClose(...results.map(([weights]) => weights));
+    expectAllWSToBeClose(...results.map(([weights]) => weights));
   } finally {
     await Promise.all(discos.map((disco) => disco.close()));
   }
@@ -250,32 +246,24 @@ async function arrayFromAsync<T>(iter: AsyncIterable<T>): Promise<T[]> {
   return ret;
 }
 
-async function WSIntoList(ws: WeightsContainer): Promise<List<List<number>>> {
-  return List(
-    (await Promise.all(ws.weights.map(async (w) => await w.data()))).map(
-      (arr) => List(arr),
-    ),
-  );
+function WSIntoList(ws: WeightsContainer): List<List<number>> {
+  return List(ws.weights.map(({ data }) => List(data)));
 }
 
-export async function expectWSToBeClose(
+export function expectWSToBeClose(
   left: WeightsContainer,
   right: WeightsContainer,
-): Promise<void> {
-  for (const tensors of (await WSIntoList(left)).zip(await WSIntoList(right)))
+): void {
+  for (const tensors of WSIntoList(left).zip(WSIntoList(right)))
     for (const [l, r] of tensors[0].zip(tensors[1]))
       expect(l).to.be.closeTo(r, 1e-4);
 }
 
 /** Every given model should be close to the first one */
-async function expectAllWSToBeClose(
-  ...weights: readonly WeightsContainer[]
-): Promise<void> {
+function expectAllWSToBeClose(...weights: readonly WeightsContainer[]): void {
   const [reference, ...others] = weights;
 
-  await Promise.all(
-    others.map(async (current) => await expectWSToBeClose(reference, current)),
-  );
+  others.forEach((current) => expectWSToBeClose(reference, current));
 }
 
 /** The models a participant held at round boundaries */
@@ -330,12 +318,11 @@ export function recordModelsAtRoundBoundary<
 }
 
 /** The peers should hold the same model at their latest round boundary */
-export async function expectPeersToAgreeOnModel(
+export function expectPeersToAgreeOnModel(
   ...recordings: readonly Pick<ModelRecording, "latest">[]
-): Promise<void> {
+): void {
   const [first, ...others] = recordings;
-  for (const other of others)
-    await expectWSToBeClose(first.latest(), other.latest());
+  for (const other of others) expectWSToBeClose(first.latest(), other.latest());
 }
 
 /**

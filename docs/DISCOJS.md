@@ -206,15 +206,17 @@ async function frobeniusNorm(weights: tf.Tensor): Promise<number> {
 
 Every tensor has exactly one **owner**, who is responsible for disposing it. Code that uses a tensor without owning it only **borrows** it: it must not dispose it, and must not use it after the owner may have disposed it.
 
-| Situation                                                                                  | Who owns the tensor                                               |
-| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| Arguments passed to a function or method                                                   | The caller: the callee borrows them and must not dispose them     |
-| Tensors returned by a function or method                                                   | The caller, who has to dispose them                               |
-| Tensors returned by a getter (`model.getWeights()`, `weightsContainer.weights`, `.get(i)`) | The object: the caller borrows them and must not dispose them     |
-| Tensors passed to a constructor or wrapper (`new WeightsContainer(tensors)`)               | The new object, which disposes them in its own `dispose()`        |
-| Tensors kept by an object beyond a call (stored in a field, a map, an aggregator, ...)     | The object, which must store a `clone()` rather than the argument |
-| Tensors emitted in an event (e.g. the aggregator's `"aggregation"` event)                  | The listener that consumes them: there must be exactly one        |
-| Objects handed over explicitly (e.g. `trainer.releaseModel()`)                             | The caller, the previous owner forgets its reference              |
+Model weights aren't tensors outside the model: `WeightsContainer` holds plain `Float32Array`s and `model.getWeights()` returns a copy of them, so neither needs disposing.
+
+| Situation                                                                              | Who owns the tensor                                               |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Arguments passed to a function or method                                               | The caller: the callee borrows them and must not dispose them     |
+| Tensors returned by a function or method                                               | The caller, who has to dispose them                               |
+| Tensors returned by a getter (e.g. a layer variable's `read()`)                        | The object: the caller borrows them and must not dispose them     |
+| Tensors passed to a constructor or wrapper                                             | The new object, which disposes them in its own `dispose()`        |
+| Tensors kept by an object beyond a call (stored in a field, a map, an aggregator, ...) | The object, which must store a `clone()` rather than the argument |
+| Tensors emitted in an event (e.g. the aggregator's `"aggregation"` event)              | The listener that consumes them: there must be exactly one        |
+| Objects handed over explicitly (e.g. `trainer.releaseModel()`)                         | The caller, the previous owner forgets its reference              |
 
 #### Using memory efficiently
 

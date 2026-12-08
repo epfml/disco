@@ -14,9 +14,7 @@ const expectWeightsToEqual = (a: WeightsContainer, b: WeightsContainer) => {
   expect(a.weights.length).to.equal(b.weights.length);
 
   a.weights.forEach((w, i) => {
-    expect(Array.from(w.dataSync())).to.deep.equal(
-      Array.from(b.weights[i].dataSync()),
-    );
+    expect(Array.from(w.data)).to.deep.equal(Array.from(b.weights[i].data));
   });
 };
 
@@ -67,7 +65,7 @@ describe("end-to-end decentralized session", () => {
         await Promise.all([generatorUser1.next(), generatorUser2.next()]);
 
         // Existing participants should already have the same aggregated model.
-        await expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
+        expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
 
         // A completed round already installed the aggregated model, so the
         // peers hold a round-boundary model they haven't recorded yet: it is
@@ -179,7 +177,7 @@ describe("end-to-end decentralized session", () => {
         shapesBeforeReset = weightTensorShapes(weightsBeforeReset);
         modelTensorCountBeforeReset = modelTensorCount(weightsBeforeReset);
 
-        await expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
+        expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
       } finally {
         await discoUser1.close().catch(() => {});
         await discoUser2.close().catch(() => {});
@@ -220,7 +218,7 @@ describe("end-to-end decentralized session", () => {
         expect(user3ModelSynced).to.equal(false);
         expect(user4ModelSynced).to.equal(false);
 
-        await expectPeersToAgreeOnModel(modelsUser3, modelsUser4);
+        expectPeersToAgreeOnModel(modelsUser3, modelsUser4);
       } finally {
         await discoUser3.close().catch(() => {});
         await discoUser4.close().catch(() => {});

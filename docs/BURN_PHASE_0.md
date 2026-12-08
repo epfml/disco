@@ -22,8 +22,8 @@ Breakdown of [Phase 0](./BURN_TRANSITION.md#phase-0-decouple-weights-from-tfjs):
 ## Steps
 
 1. **Read weights asynchronously.** `get weights()` becomes `getWeights(): Promise<WeightsContainer>`, because copying weights off the GPU is asynchronous in the browser, for TF.js on WebGL and for Burn on WebGPU. The setter becomes `setWeights(ws)` and stays synchronous: a setter without its getter would still type-check on read but return `undefined`. Callers: the trainer, `disco.ts`, both clients, the server's `training_router.ts`.
-2. **Route all weight math through `WeightsContainer`.** Add the methods callers lack: `norms()` per layer and `norm()` in total, `zerosLike()`, `generateLike()` to build a container of the same shapes from given values, and per-layer factors in `mul()`, which no longer takes a tensor. Only the container imports TF.js. Privacy noise and secure-aggregation shares come from `crypto.getRandomValues` (`utils/random.ts`), which also fixes the non-cryptographic noise used today. See [the trade-offs](#step-2-trade-offs) until step 3 lands.
-3. **Store weights as `{ shape, data: Float32Array }`.** The container uses plain loops and the weight serializer drops TF.js. `tfjs.ts` and `gpt.ts` convert at the boundary and dispose of the tensors they build to set weights.
+2. **Route all weight math through `WeightsContainer`.** Add the methods callers lack: `norms()` per layer and `norm()` in total, `zerosLike()`, `generateLike()` to build a container of the same shapes from given values, and per-layer factors in `mul()`, which no longer takes a tensor. Only the container imports TF.js. Privacy noise and secure-aggregation shares come from `crypto.getRandomValues` (`utils/random.ts`), which also fixes the non-cryptographic noise used today. See [the trade-offs](#step-2-trade-offs).
+3. **Store weights as `{ shape, data: Float32Array }`.** The container uses plain loops and the weight serializer drops TF.js. `tfjs.ts` and `gpt.ts` convert at the boundary through `models/tfjs_weights.ts`, which disposes of the tensors it builds to set weights. `equals()` and the weight `encode()` become synchronous. See [the trade-offs](#step-3-trade-offs).
 4. **Remove the memory bookkeeping.** Plain arrays need no `dispose()`, `tf.tidy` or `try/finally` around weights (about 48 `dispose` calls in the aggregators alone), nor the ~40 `tf.memory()` leak checks in 9 test files.
 5. **Enforce, measure, document.** An ESLint `no-restricted-imports` rule forbids `@tensorflow/*` in `weights/`, `aggregator/`, `privacy.ts` and `serialization/weights.ts`. Update [DISCOJS.md](./DISCOJS.md) (`WeightsContainer`, memory management) and [PRIVACY.md](./PRIVACY.md) (random source).
 
@@ -60,13 +60,19 @@ Plain arrays are about 2× faster on GPT sizes and 10× on small models: with tf
 
 ### Step 2 trade-offs
 
-- **Blocking norm readback until step 3.** `aggregate()` is synchronous, so `norms()` reads values back with `dataSync()`. On WebGL this blocks the training worker, not the UI, where privacy clipping used the async `data()` before. The Byzantine aggregator now reads its norm back at every Centered Clipping iteration instead of keeping it on the GPU. Once weights are plain arrays, there is no readback left.
+- **Blocking norm readback until step 3.** `aggregate()` is synchronous, so `norms()` read values back with `dataSync()`. On WebGL this blocked the training worker, not the UI, where privacy clipping used the async `data()` before. Step 3 removes the readback: norms are computed on the arrays.
 - **Clipping scales in float64.** Norms and clipping factors are computed in JavaScript rather than in float32 tensors, so results can differ in the last bits. No existing test needed a wider margin.
 - **Bounded Gaussian noise.** Box–Muller over 32-bit uniforms caps noise samples at about 6.7σ, beyond which a normal variable falls with probability about 3·10⁻¹¹.
 - **Uniform shares lose their seed.** Each share value is drawn from the cryptographic source instead of `tf.randomUniform` seeded with 47 random bits.
 
+### Step 3 trade-offs
+
+- **Local training copies the model every round.** `getWeights()` now copies the weights to the CPU instead of returning the model's variables, and `setWeights()` uploads them back. Federated and decentralized rounds already did both to encode and decode the weights. A local round used to cost nothing and now moves the whole model GPU→CPU→GPU, holding the CPU copy until the round ends.
+- **Weights can be overwritten by mistake.** A `Float32Array` is mutable where a tensor wasn't, and on the CPU backend TF.js shares it with the model's variables instead of copying it (WebGL and `tfjs-node` copy). Code writing into a weight's `data` would silently change other containers or the model. Nothing does today, and the container doesn't copy defensively, which would cost another copy of the model.
+- **A failed send skips the remaining peers.** Encoding is synchronous, so the decentralized client sends its payloads in a plain loop. If sending to one peer throws, the following peers don't get their payload, where they did before. The round fails in both cases.
+
 ## Open points
 
-- **Numerical tolerances.** The math moves from float32 in TF.js to float64 in JavaScript, stored as float32. Step 2 already does so for norms and clipping factors without wider margins; step 3 moves the remaining arithmetic.
+- **Numerical tolerances.** The math moved from float32 in TF.js to float64 in JavaScript, stored as float32: norms and clipping factors in step 2, the remaining arithmetic in step 3. No existing test needed a wider margin.
 - **Testing random behaviour.** A cryptographic source can't be seeded, so tests check statistics: the mean and standard deviation of 10⁴ to 10⁵ samples, within bounds about 5 standard errors wide.
 - **GPT memory.** Weights copied to the CPU each round add memory, to check on the larger GPT models.

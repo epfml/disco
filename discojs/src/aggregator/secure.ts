@@ -71,7 +71,7 @@ export class SecureAggregator extends Aggregator {
 
     this.contributions = this.contributions.setIn(
       [communicationRound, nodeId],
-      contribution.map((weight) => weight.clone()),
+      contribution.clone(),
     );
   }
 

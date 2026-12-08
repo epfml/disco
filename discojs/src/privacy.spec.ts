@@ -5,53 +5,51 @@ import { clipNorm, addOptimalNoise, getClippingRadius } from "#root/privacy";
 import * as tf from "@tensorflow/tfjs";
 import { List } from "immutable";
 
-async function WSIntoArrays(ws: WeightsContainer): Promise<number[][]> {
-  return (await Promise.all(ws.weights.map(async (w) => await w.data()))).map(
-    (arr) => [...arr],
-  );
+function WSIntoArrays(ws: WeightsContainer): number[][] {
+  return ws.weights.map(({ data }) => Array.from(data));
 }
 
 describe("clipNorm", () => {
-  it("clips a single-layer vector using single radius value", async () => {
+  it("clips a single-layer vector using single radius value", () => {
     const result = clipNorm(WeightsContainer.of([2]), [1]);
-    expect(await WSIntoArrays(result)).toEqual([[1]]);
+    expect(WSIntoArrays(result)).toEqual([[1]]);
   });
 
-  it("check if it does not change vector when it is already within radius", async () => {
+  it("check if it does not change vector when it is already within radius", () => {
     // norm is smaller than the clipping radius 10
     const result = clipNorm(WeightsContainer.of([3, 4]), [10]);
-    expect(await WSIntoArrays(result)).toEqual([[3, 4]]);
+    expect(WSIntoArrays(result)).toEqual([[3, 4]]);
   });
 
-  it("applying different clipping radii per layer", async () => {
+  it("applying different clipping radii per layer", () => {
     const wc = WeightsContainer.of([3, 4], [0, 6]);
     const result = clipNorm(wc, [5, 3]); // apply different clipping radii for each layer
 
-    expect(await WSIntoArrays(result)).toEqual([
+    expect(WSIntoArrays(result)).toEqual([
       [3, 4],
       [0, 3],
     ]);
   });
 
-  it("does not leak intermediate tensors nor dispose its input", async () => {
+  it("does not leak intermediate tensors nor dispose its input", () => {
     const baseline = tf.memory().numTensors;
 
     // one layer above the radius (clipped), one within it (kept as-is)
     const input = WeightsContainer.of([2], [0, 6]);
     const result = clipNorm(input, [1, 10]);
 
-    for (const weight of input.weights) expect(weight.isDisposed).toBe(false);
-
-    // the result must own fresh tensors, not views of the input
-    input.dispose();
-    expect(await WSIntoArrays(result)).toEqual([[1], [0, 6]]);
+    // the result must own fresh arrays, not views of the input
+    result.weights.forEach((w, i) =>
+      expect(w.data).not.toBe(input.weights[i].data),
+    );
+    expect(WSIntoArrays(result)).toEqual([[1], [0, 6]]);
     result.dispose();
     expect(tf.memory().numTensors).toBe(baseline);
   });
 });
 
 describe("addOptimalNoise", () => {
-  it("check if the structure is maintained", async () => {
+  it("check if the structure is maintained", () => {
     const weights = WeightsContainer.of([3, 4], [0, 6]);
     const epsilon = 1;
     const delta = 1e-5;
@@ -59,7 +57,7 @@ describe("addOptimalNoise", () => {
 
     const result = addOptimalNoise(weights, epsilon, delta, radius);
 
-    const resultArrays = await WSIntoArrays(result);
+    const resultArrays = WSIntoArrays(result);
 
     // Check the structures of the weights are maintained
     expect(resultArrays[0].length).toBe(2);
@@ -72,24 +70,21 @@ describe("addOptimalNoise", () => {
     expect(Number.isFinite(resultArrays[1][1])).toBe(true);
   });
 
-  it("does not leak intermediate tensors nor dispose its input", async () => {
+  it("does not leak intermediate tensors nor dispose its input", () => {
     const baseline = tf.memory().numTensors;
 
     const input = WeightsContainer.of([3, 4], [0, 6]);
     const result = addOptimalNoise(input, 1, 1e-5, [5, 3]);
 
-    for (const weight of input.weights) expect(weight.isDisposed).toBe(false);
-
-    // the internally clipped weights must be disposed and the result must own
-    // fresh tensors, not views of the input
-    input.dispose();
-    expect((await WSIntoArrays(result)).flat().every(Number.isFinite)).toBe(
-      true,
+    // the result must own fresh arrays, not views of the input
+    result.weights.forEach((w, i) =>
+      expect(w.data).not.toBe(input.weights[i].data),
     );
+    expect(WSIntoArrays(result).flat().every(Number.isFinite)).toBe(true);
     result.dispose();
     expect(tf.memory().numTensors).toBe(baseline);
   });
-  it("adds noise of the calibrated standard deviation", async () => {
+  it("adds noise of the calibrated standard deviation", () => {
     const size = 10_000;
     const [epsilon, delta, radius] = [1, 1e-5, 1];
     const sigma =
@@ -98,7 +93,7 @@ describe("addOptimalNoise", () => {
     // zero updates are within the radius, so the result is pure noise
     const input = WeightsContainer.of(new Float32Array(size));
     const result = addOptimalNoise(input, epsilon, delta, [radius]);
-    const [noise] = await WSIntoArrays(result);
+    const [noise] = WSIntoArrays(result);
     input.dispose();
     result.dispose();
 

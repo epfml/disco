@@ -66,7 +66,7 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
 
     this.contributions = this.contributions.setIn(
       [0, nodeId],
-      contribution.map((weight) => weight.clone()),
+      contribution.clone(),
     );
   }
 

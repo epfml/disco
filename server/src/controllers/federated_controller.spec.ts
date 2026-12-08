@@ -41,7 +41,7 @@ async function makeController(
 
   // Dummy initial weights
   const initialWeights = WeightsContainer.of([1, 2], [3]);
-  return new FederatedController(task, await weightsEncode(initialWeights));
+  return new FederatedController(task, weightsEncode(initialWeights));
 }
 
 /**
@@ -78,14 +78,14 @@ const MEAN_WEIGHTS_123 = WeightsContainer.of(
  * @param weights The weights to be contributed.
  * @param round The round number for which the weights are being contributed.
  */
-async function contribute(
+function contribute(
   ws: FederatedFakeWebSocket,
   weights: WeightsContainer,
   round: number,
-): Promise<void> {
+): void {
   ws.emitMessage({
     type: MessageTypes.SendPayload,
-    payload: await weightsEncode(weights),
+    payload: weightsEncode(weights),
     round,
   });
 }
@@ -105,7 +105,7 @@ async function wait(ms: number): Promise<void> {
  * @param expected The expected values for the NewFederatedNodeInfo message.
  * @returns The checked NewFederatedNodeInfo message.
  */
-async function checkFederatedNodeInfo(
+function checkFederatedNodeInfo(
   ws: FederatedFakeWebSocket,
   expected: {
     round: number;
@@ -114,7 +114,7 @@ async function checkFederatedNodeInfo(
     payload: WeightsContainer | null;
     id?: string;
   },
-): Promise<federatedMessages.NewFederatedNodeInfo> {
+): federatedMessages.NewFederatedNodeInfo {
   const nodeInfo = expectLastMessageOfType(
     ws,
     MessageTypes.NewFederatedNodeInfo,
@@ -133,9 +133,7 @@ async function checkFederatedNodeInfo(
     expect(nodeInfo.payload).toBeNull();
   } else {
     assert.exists(nodeInfo.payload, "no weights sent to a mid-training joiner");
-    expect(await weightsDecode(nodeInfo.payload).equals(expected.payload)).toBe(
-      true,
-    );
+    expect(weightsDecode(nodeInfo.payload).equals(expected.payload)).toBe(true);
   }
 
   return nodeInfo;
@@ -146,14 +144,14 @@ async function checkFederatedNodeInfo(
  * @param ws The fake WebSocket instance representing the participant.
  * @param expected The expected values for the ReceiveServerPayload message.
  */
-async function checkReceiveServerPayload(
+function checkReceiveServerPayload(
   ws: FederatedFakeWebSocket,
   expected: {
     weights: WeightsContainer | null;
     round: number;
     nbOfParticipants: number;
   },
-): Promise<void> {
+): void {
   const receivedPayload = expectLastMessageOfType(
     ws,
     MessageTypes.ReceiveServerPayload,
@@ -164,7 +162,7 @@ async function checkReceiveServerPayload(
   } else {
     assert.exists(receivedPayload.payload, "no payload received");
     expect(
-      await weightsDecode(receivedPayload.payload).equals(expected.weights),
+      weightsDecode(receivedPayload.payload).equals(expected.weights),
     ).toBe(true);
   }
   expect(receivedPayload.round).toBe(expected.round);
@@ -181,7 +179,7 @@ describe("Join handshake", () => {
 
     connect(controller, ws);
 
-    await checkFederatedNodeInfo(ws, {
+    checkFederatedNodeInfo(ws, {
       round: 0,
       nbOfParticipants: 1,
       waitForMoreParticipants: true,
@@ -219,7 +217,7 @@ describe("Join handshake", () => {
 
     // The second participant should receive a NewFederatedNodeInfo message with waitForMoreParticipants=false
     // but not have received an EnoughParticipants message
-    const newNodeInfo2 = await checkFederatedNodeInfo(ws2, {
+    const newNodeInfo2 = checkFederatedNodeInfo(ws2, {
       round: 0,
       nbOfParticipants: 2,
       waitForMoreParticipants: false,
@@ -260,7 +258,7 @@ describe("Join handshake", () => {
 
     // The third participant should have received a NewFederatedNodeInfo message
     // but not a ParticipantsUpdate message
-    await checkFederatedNodeInfo(ws3, {
+    checkFederatedNodeInfo(ws3, {
       round: 0,
       nbOfParticipants: 3,
       waitForMoreParticipants: false,
@@ -288,7 +286,7 @@ describe("Join handshake retry", () => {
     const nodeInfos = messagesOfType(ws, MessageTypes.NewFederatedNodeInfo);
     expect(nodeInfos).toHaveLength(2);
     // Same websocket, so same participant: same id and still alone
-    await checkFederatedNodeInfo(ws, {
+    checkFederatedNodeInfo(ws, {
       round: 0,
       nbOfParticipants: 1,
       waitForMoreParticipants: true,
@@ -335,13 +333,13 @@ describe("Join handshake retry", () => {
     connect(controller, ws1);
     connect(controller, ws2);
 
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     // Wait for the messages to be received
     for (const ws of [ws1, ws2]) {
-      await vi.waitFor(async () => {
-        await checkReceiveServerPayload(ws, {
+      await vi.waitFor(() => {
+        checkReceiveServerPayload(ws, {
           weights: MEAN_WEIGHTS_12,
           round: 1,
           nbOfParticipants: 2,
@@ -352,7 +350,7 @@ describe("Join handshake retry", () => {
     ws2.emitMessage({ type: MessageTypes.ClientConnected });
 
     // The newFederatedNodeInfo message should contain the current round and the aggregated weights
-    await checkFederatedNodeInfo(ws2, {
+    checkFederatedNodeInfo(ws2, {
       round: 1,
       nbOfParticipants: 2,
       waitForMoreParticipants: false,
@@ -369,13 +367,13 @@ describe("Join handshake retry", () => {
     connect(controller, ws2);
     ws2.emitMessage({ type: MessageTypes.ClientConnected });
 
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     // The duplicate registration must not have broken aggregation
     for (const ws of [ws1, ws2]) {
-      await vi.waitFor(async () => {
-        await checkReceiveServerPayload(ws, {
+      await vi.waitFor(() => {
+        checkReceiveServerPayload(ws, {
           weights: MEAN_WEIGHTS_12,
           round: 1,
           nbOfParticipants: 2,
@@ -402,14 +400,14 @@ describe("The aggregation mechanism", () => {
     connect(controller, ws2);
 
     // Both participants contribute their weights for round 0
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     // After both participants have sent their weights, the controller should aggregate them
     // and send the aggregated weights back to both participants
     for (const ws of [ws1, ws2]) {
-      await vi.waitFor(async () => {
-        await checkReceiveServerPayload(ws, {
+      await vi.waitFor(() => {
+        checkReceiveServerPayload(ws, {
           weights: MEAN_WEIGHTS_12,
           round: 1,
           nbOfParticipants: 2,
@@ -433,8 +431,8 @@ describe("The aggregation mechanism", () => {
     connect(controller, ws3);
 
     // Only two participants contribute their weights for round 0
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     // Wait for the server to handle both contributions
     await wait(100);
@@ -448,7 +446,7 @@ describe("The aggregation mechanism", () => {
     }
 
     // Now, the third participant contributes their weights
-    await contribute(ws3, DUMMY_WEIGHTS_3, 0);
+    contribute(ws3, DUMMY_WEIGHTS_3, 0);
 
     // Wait for the aggregation to complete
     await vi.waitFor(() => {
@@ -461,7 +459,7 @@ describe("The aggregation mechanism", () => {
 
     // Now all participants should receive the aggregated weights
     for (const ws of [ws1, ws2, ws3]) {
-      await checkReceiveServerPayload(ws, {
+      checkReceiveServerPayload(ws, {
         weights: MEAN_WEIGHTS_123,
         round: 1,
         nbOfParticipants: 3,
@@ -478,8 +476,8 @@ describe("The aggregation mechanism", () => {
     connect(controller, ws2);
 
     // Client 1 contributes its weights for round 0 twice
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0); // Duplicate contribution from ws1
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0); // Duplicate contribution from ws1
 
     // Wait for a short period to allow any potential aggregation to occur
     await wait(100);
@@ -492,12 +490,12 @@ describe("The aggregation mechanism", () => {
     }
 
     // Client 2 contributes its weights for round 0
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     // Now both participants should receive the aggregated weights
     for (const ws of [ws1, ws2]) {
-      await vi.waitFor(async () => {
-        await checkReceiveServerPayload(ws, {
+      await vi.waitFor(() => {
+        checkReceiveServerPayload(ws, {
           weights: MEAN_WEIGHTS_12,
           round: 1,
           nbOfParticipants: 2,
@@ -519,13 +517,13 @@ describe("The aggregation mechanism", () => {
     connect(controller, ws2);
 
     // Both participants contribute their weights for round 0
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     // Now both participants should receive the aggregated weights for round 0
     for (const ws of [ws1, ws2]) {
-      await vi.waitFor(async () => {
-        await checkReceiveServerPayload(ws, {
+      await vi.waitFor(() => {
+        checkReceiveServerPayload(ws, {
           weights: MEAN_WEIGHTS_12,
           round: 1,
           nbOfParticipants: 2,
@@ -534,8 +532,8 @@ describe("The aggregation mechanism", () => {
     }
 
     // Now, both participants attempt to contribute weights for round 10, which should be ignored
-    await contribute(ws1, DUMMY_WEIGHTS_3, 10);
-    await contribute(ws2, DUMMY_WEIGHTS_3, 10);
+    contribute(ws1, DUMMY_WEIGHTS_3, 10);
+    contribute(ws2, DUMMY_WEIGHTS_3, 10);
 
     // The server should have ignored the contributions for round 10
     // Cannot use vi.waitFor here because we cannot wait for something that should not happen
@@ -543,7 +541,7 @@ describe("The aggregation mechanism", () => {
 
     // No new aggregation should have occurred for round 10
     for (const ws of [ws1, ws2]) {
-      await checkReceiveServerPayload(ws, {
+      checkReceiveServerPayload(ws, {
         weights: MEAN_WEIGHTS_12,
         round: 1,
         nbOfParticipants: 2,
@@ -560,13 +558,13 @@ describe("The aggregation mechanism", () => {
     connect(controller, ws2);
 
     // First 2 participants contribute their weights for round 0
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     // Make sure the two participants received the aggregated weights for round 0
     for (const ws of [ws1, ws2]) {
-      await vi.waitFor(async () => {
-        await checkReceiveServerPayload(ws, {
+      await vi.waitFor(() => {
+        checkReceiveServerPayload(ws, {
           weights: MEAN_WEIGHTS_12,
           round: 1,
           nbOfParticipants: 2,
@@ -578,9 +576,9 @@ describe("The aggregation mechanism", () => {
     connect(controller, ws3);
 
     // The third participant contributes its weights for round 0 late
-    await contribute(ws3, DUMMY_WEIGHTS_3, 0);
-    await vi.waitFor(async () => {
-      await checkReceiveServerPayload(ws3, {
+    contribute(ws3, DUMMY_WEIGHTS_3, 0);
+    await vi.waitFor(() => {
+      checkReceiveServerPayload(ws3, {
         weights: MEAN_WEIGHTS_12,
         round: 1,
         nbOfParticipants: 3,
@@ -597,13 +595,13 @@ describe("The aggregation mechanism", () => {
     connect(controller, ws2);
 
     // Both participants contribute their weights for round 0
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     // Wait for both participants to receive the aggregated weights
     for (const ws of [ws1, ws2]) {
-      await vi.waitFor(async () => {
-        await checkReceiveServerPayload(ws, {
+      await vi.waitFor(() => {
+        checkReceiveServerPayload(ws, {
           weights: MEAN_WEIGHTS_12,
           round: 1,
           nbOfParticipants: 2,
@@ -616,7 +614,7 @@ describe("The aggregation mechanism", () => {
     connect(controller, ws3);
 
     // The third participant should receive the latest global weights (mean of ws1 and ws2)
-    await checkFederatedNodeInfo(ws3, {
+    checkFederatedNodeInfo(ws3, {
       round: 1,
       nbOfParticipants: 3,
       waitForMoreParticipants: false,
@@ -633,8 +631,8 @@ describe("The aggregation mechanism", () => {
     controller.handle(ws2); // ws2 is connected but never sends ClientConnected
 
     // clients 1 and 2 contribute their weights for round 0
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     // Wait for a short period to allow any potential aggregation to occur
     await wait(100);
@@ -658,12 +656,12 @@ describe("The aggregation mechanism", () => {
     controller.handle(ws3); // ws3 is connected but never sends ClientConnected
 
     // ws1 and ws2 contribute their weights for round 0
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
-    await vi.waitFor(async () => {
+    await vi.waitFor(() => {
       // ws1 should have received the aggregated weights for round 0
-      await checkReceiveServerPayload(ws1, {
+      checkReceiveServerPayload(ws1, {
         weights: MEAN_WEIGHTS_12,
         round: 1,
         nbOfParticipants: 2,
@@ -688,12 +686,12 @@ describe("The departure mechanism of a participant", () => {
 
     // ws1 and ws2 should still be connected and able to contribute
     // The absolute threshold and minimum number of participants are met
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     for (const ws of [ws1, ws2]) {
-      await vi.waitFor(async () => {
-        await checkReceiveServerPayload(ws, {
+      await vi.waitFor(() => {
+        checkReceiveServerPayload(ws, {
           weights: MEAN_WEIGHTS_12,
           round: 1,
           nbOfParticipants: 2,
@@ -721,8 +719,8 @@ describe("The departure mechanism of a participant", () => {
     ws3.emitClose();
 
     // ws1 and ws2 should not be able to contribute successfully since the minimum is not met
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     await wait(100); // Wait for any potential updates to propagate
 
@@ -742,7 +740,7 @@ describe("The departure mechanism of a participant", () => {
     connect(controller, ws2);
 
     // ws1 contribute
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
 
     // ws2 leaves while ws1 is waiting for aggregation
     ws2.emitClose();
@@ -778,7 +776,7 @@ describe("The departure mechanism of a participant", () => {
     ws2.emitClose();
 
     // ws1 should not be able to contribute successfully
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
     await wait(100); // Wait for any potential updates to propagate
 
     // ws1 should not have received any server payload since the minimum number of participants was not met
@@ -791,11 +789,11 @@ describe("The departure mechanism of a participant", () => {
     connect(controller, ws3);
 
     // ws1 and ws3 should now be able to contribute successfully
-    await contribute(ws3, DUMMY_WEIGHTS_2, 0);
+    contribute(ws3, DUMMY_WEIGHTS_2, 0);
 
     for (const ws of [ws1, ws3]) {
-      await vi.waitFor(async () => {
-        await checkReceiveServerPayload(ws, {
+      await vi.waitFor(() => {
+        checkReceiveServerPayload(ws, {
           weights: MEAN_WEIGHTS_12,
           round: 1,
           nbOfParticipants: 2,
@@ -813,8 +811,8 @@ describe("The departure mechanism of a participant", () => {
     connect(controller, ws2);
 
     // Make one round
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     // Make sure we have a ReceiveServerPayload
     for (const ws of [ws1, ws2]) {
@@ -834,7 +832,7 @@ describe("The departure mechanism of a participant", () => {
     connect(controller, ws3);
 
     // The received lastGlobalModel should be the initial model since the controller has been reset
-    await checkFederatedNodeInfo(ws3, {
+    checkFederatedNodeInfo(ws3, {
       round: 0,
       nbOfParticipants: 1,
       waitForMoreParticipants: true,
@@ -854,13 +852,13 @@ describe("The departure mechanism of a participant", () => {
     connect(controller, ws3);
 
     // ws1 contributes
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
 
     // ws1 leaves before ws2 contributes
     ws1.emitClose();
 
     // ws2 contributes
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
     await wait(100); // Wait for any asynchronous operations to complete
 
     // Close remove the contribution and thus no aggregation should occur
@@ -880,8 +878,8 @@ describe("The departure mechanism of a participant", () => {
     connect(controller, ws3);
 
     // ws1 and ws2 contribute
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     // ws3 leaves before aggregation
     ws3.emitClose();
@@ -923,7 +921,7 @@ describe("Crashing a participant", () => {
     const ws = makeFederatedFakeWebSocket();
 
     controller.handle(ws); // never sends ClientConnected
-    await contribute(ws, DUMMY_WEIGHTS_1, 0);
+    contribute(ws, DUMMY_WEIGHTS_1, 0);
 
     await expectCrashed(ws);
   });
@@ -949,7 +947,7 @@ describe("Crashing a participant", () => {
 
     connect(controller, ws1);
     connect(controller, ws2);
-    await contribute(ws1, DUMMY_WEIGHTS_1, 10);
+    contribute(ws1, DUMMY_WEIGHTS_1, 10);
 
     await expectCrashed(ws1);
     await expectToWaitAlone(ws2);
@@ -1042,14 +1040,14 @@ describe("Crashing a participant", () => {
     connect(controller, ws3);
 
     // ws3 crashes, then the two others contribute
-    await contribute(ws3, DUMMY_WEIGHTS_3, 10);
+    contribute(ws3, DUMMY_WEIGHTS_3, 10);
     await expectCrashed(ws3);
-    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
-    await contribute(ws2, DUMMY_WEIGHTS_2, 0);
+    contribute(ws1, DUMMY_WEIGHTS_1, 0);
+    contribute(ws2, DUMMY_WEIGHTS_2, 0);
 
     for (const ws of [ws1, ws2])
-      await vi.waitFor(async () => {
-        await checkReceiveServerPayload(ws, {
+      await vi.waitFor(() => {
+        checkReceiveServerPayload(ws, {
           weights: MEAN_WEIGHTS_12,
           round: 1,
           nbOfParticipants: 2,

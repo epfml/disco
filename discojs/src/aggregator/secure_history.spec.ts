@@ -28,14 +28,13 @@ describe("Secure history aggregator", function () {
     });
   }
 
-  it("recovers secrets from shares", async () => {
+  it("recovers secrets from shares", () => {
     const recovered = buildShares().map((shares) => sum(shares));
-    const equalities = await Promise.all(
+    assert.isTrue(
       (
         recovered.zip(secrets) as List<[WeightsContainer, WeightsContainer]>
-      ).map(([actual, expected]) => actual.equals(expected, epsilon)),
+      ).every(([actual, expected]) => actual.equals(expected, epsilon)),
     );
-    assert.isTrue(equalities.every((equal) => equal));
   });
 
   it("aggregates partial sums with momentum smoothing", async () => {
@@ -68,7 +67,7 @@ describe("Secure history aggregator", function () {
     const expectedSum = sum(
       sharesRound0.flatMap((x) => x), // flatten to List<WeightsContainer>
     );
-    expect(await sumRound0.equals(expectedSum, epsilon)).to.be.true;
+    expect(sumRound0.equals(expectedSum, epsilon)).to.be.true;
 
     // simulate second communication round partial sums
     const aggregationPromise2 = aggregator.getPromiseForAggregation();
@@ -81,7 +80,7 @@ describe("Secure history aggregator", function () {
 
     // First aggregation with momentum - no previous momentum, so just average
     const avgPartialSum = avg(partialSums);
-    expect(await sumRound1.equals(avgPartialSum, epsilon)).to.be.true;
+    expect(sumRound1.equals(avgPartialSum, epsilon)).to.be.true;
 
     // Now we simulate a second round of aggregation with momentum smoothing
     const dummyPromise = aggregator.getPromiseForAggregation();
@@ -93,9 +92,7 @@ describe("Secure history aggregator", function () {
 
     const aggregationPromise3 = aggregator.getPromiseForAggregation();
     // Add another set of partial sums with slight modification
-    const partialSums2 = partialSums.map((ws) =>
-      ws.map((tensor) => tf.mul(tensor, 1.1)),
-    );
+    const partialSums2 = partialSums.map((ws) => ws.mul(1.1));
 
     // Add the modified partial sums to the aggregator
     partialSums2.forEach((partialSum, idx) => {
@@ -105,13 +102,13 @@ describe("Secure history aggregator", function () {
     const sumRound2 = await aggregationPromise3;
 
     const avgPartialSum2 = avg(partialSums2);
-    const expectedSumRound2 = avgPartialSum.mapWith(
-      avgPartialSum2,
-      (prev, curr) => prev.mul(0.8).add(curr.mul(0.2)), // 0.8 = beta, 0.2 = (1 - beta)
-    );
+    // 0.8 = beta, 0.2 = (1 - beta)
+    const expectedSumRound2 = avgPartialSum
+      .mul(0.8)
+      .add(avgPartialSum2.mul(0.2));
 
     // Compare the actual result to the expected smoothed result using momentum
-    expect(await sumRound2.equals(expectedSumRound2, 1e-3)).to.be.true;
+    expect(sumRound2.equals(expectedSumRound2, 1e-3)).to.be.true;
   });
 
   it("behaves similar to SecureAggregator without momentum (beta=0)", async () => {
@@ -142,17 +139,11 @@ describe("Secure history aggregator", function () {
       0,
     );
 
-    List(
-      await Promise.all(
-        secureHistoryResults.sort().valueSeq().map(wsIntoArrays),
-      ),
-    )
+    List(secureHistoryResults.sort().valueSeq().map(wsIntoArrays))
       .flatMap((x) => x)
       .flatMap((x) => x)
       .zipAll(
-        List(
-          await Promise.all(secureResults.sort().valueSeq().map(wsIntoArrays)),
-        )
+        List(secureResults.sort().valueSeq().map(wsIntoArrays))
           .flatMap((x) => x)
           .flatMap((x) => x),
       )

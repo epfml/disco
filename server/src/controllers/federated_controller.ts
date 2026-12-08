@@ -74,12 +74,9 @@ export class FederatedController<D extends DataType> extends TrainingController<
     aggregator.minNbOfParticipants =
       this.task.trainingInformation.minNbOfParticipants;
 
-    aggregator.on("aggregation", async (weightUpdate) => {
+    aggregator.on("aggregation", (weightUpdate) => {
       try {
-        const payload = await weightsEncode(weightUpdate);
-        // Check if a this.reset() has been called in the meantime
-        //  which recreates the aggregator
-        if (this.#aggregator !== aggregator) return;
+        const payload = weightsEncode(weightUpdate);
         const recipients = this.#pendingUpdateRecipients;
         this.#pendingUpdateRecipients = new Map();
 

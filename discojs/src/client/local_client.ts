@@ -10,11 +10,11 @@ export class LocalClient extends Client<"local"> {
     return Promise.resolve();
   }
   // Return clones so the trainer can dispose the communication result without
-  // disposing tensors owned by the model.
+  // disposing weights it still uses.
   override onRoundEndCommunication(
     weights: WeightsContainer,
   ): Promise<WeightsContainer> {
-    return Promise.resolve(weights.map((weight) => weight.clone()));
+    return Promise.resolve(weights.clone());
   }
 
   override finishRound(_weights: WeightsContainer): void {}

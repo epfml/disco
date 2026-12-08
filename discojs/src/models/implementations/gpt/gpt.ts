@@ -6,13 +6,14 @@ import createDebug from "debug";
 import { List, Range } from "immutable";
 import * as tf from "@tensorflow/tfjs";
 
-import { WeightsContainer } from "#weights/index";
+import type { WeightsContainer } from "#weights/index";
 import type { Dataset, Batched } from "#dataset/index";
 import type { DataFormat } from "#types/index";
 
 import type { BatchLogs } from "#models/logs";
 import { EpochLogs } from "#models/logs";
 import { Model } from "#models/model";
+import { readWeights, writeWeights } from "#models/tfjs_weights";
 import { GPTModel } from "#models/implementations/gpt/model";
 import evaluate from "#models/implementations/gpt/evaluate";
 import { DefaultGPTConfig } from "#models/implementations/gpt/config";
@@ -293,13 +294,11 @@ export class GPT extends Model<"text"> {
     return this.model.getGPTConfig;
   }
   override getWeights(): Promise<WeightsContainer> {
-    return Promise.resolve(
-      new WeightsContainer(this.model.weights.map((w) => w.read())),
-    );
+    return readWeights(this.model);
   }
 
   override setWeights(ws: WeightsContainer): void {
-    this.model.setWeights(ws.weights);
+    writeWeights(this.model, ws);
   }
 
   static deserialize(data: GPTSerialization): Model<"text"> {

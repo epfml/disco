@@ -1,9 +1,9 @@
 import { List } from "immutable";
 
-import type { TensorLike } from "#weights/weights_container";
+import type { WeightLike } from "#weights/weights_container";
 import { WeightsContainer } from "#weights/weights_container";
 
-type WeightsLike = Iterable<TensorLike>;
+type WeightsLike = Iterable<WeightLike>;
 
 function parseWeights(
   weights: Iterable<WeightsLike | WeightsContainer>,
@@ -28,13 +28,7 @@ function parseWeights(
   return r;
 }
 
-/**
- * Folds the given iterable of weights with the binary operator, disposing each
- * intermediate result immediately.
- *
- * `tf.tidy` only frees the intermediates once the whole
- * fold is over, so the peak memory would grow with the number of operands.
- */
+/** Folds the given iterable of weights with the binary operator. */
 function reduce(
   weights: Iterable<WeightsLike | WeightsContainer>,
   fn: (a: WeightsContainer, b: WeightsContainer) => WeightsContainer,
@@ -67,7 +61,7 @@ function reduce(
 export function sum(
   weights: Iterable<WeightsLike | WeightsContainer>,
 ): WeightsContainer {
-  return reduce(weights, (a, b) => a.add(b));
+  return WeightsContainer.sum(parseWeights(weights));
 }
 
 /**

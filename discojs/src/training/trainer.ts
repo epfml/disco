@@ -188,7 +188,7 @@ export class Trainer<D extends DataType, N extends Network> {
       ) {
         // Store the clean weight before starting the communication
         this.#previousRoundWeights?.dispose();
-        this.#previousRoundWeights = (await this.model.getWeights()).clone();
+        this.#previousRoundWeights = await this.model.getWeights();
       }
 
       const roundValidationDataset = this.#shouldValidateRound(round)
@@ -245,7 +245,7 @@ export class Trainer<D extends DataType, N extends Network> {
           this.#bftClippingRadius !== undefined
         ) {
           this.#previousRoundWeights?.dispose();
-          this.#previousRoundWeights = (await this.model.getWeights()).clone();
+          this.#previousRoundWeights = await this.model.getWeights();
         }
 
         let firstBatch: Batched<DataFormat.ModelEncoded[D]> | undefined =
@@ -414,7 +414,6 @@ export class Trainer<D extends DataType, N extends Network> {
     validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
   ): Promise<ValidationMetrics | undefined> {
     let roundWeights = await this.model.getWeights();
-    let disposeRoundWeightsAfterSend = false;
 
     try {
       if (
@@ -443,8 +442,8 @@ export class Trainer<D extends DataType, N extends Network> {
           totalRound,
           this.#bftClippingRadius,
         );
+        roundWeights.dispose();
         roundWeights = privateRoundWeights;
-        disposeRoundWeightsAfterSend = true;
       }
 
       const networkWeights =
@@ -462,9 +461,7 @@ export class Trainer<D extends DataType, N extends Network> {
         ? await this.model.evaluate(validationDataset)
         : undefined;
     } finally {
-      // Only dispose if roundWeights have been reallocated
-      // otherwise we'd also dispose the model's weights by reference
-      if (disposeRoundWeightsAfterSend) roundWeights.dispose();
+      roundWeights.dispose();
       this.#previousRoundWeights?.dispose();
       this.#previousRoundWeights = undefined;
     }

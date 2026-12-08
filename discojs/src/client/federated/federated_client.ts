@@ -165,7 +165,7 @@ export class FederatedClient extends Client<"federated"> {
 
       // block-scope the encoded payload so the potentially large buffer can be GC'd
       // while we await the server's response below
-      const payload = await weightsEncode(payloadToServer);
+      const payload = weightsEncode(payloadToServer);
       debug(
         "[%s] encoded payload for round %d byteLength=%d",
         shortenId(this.ownId),

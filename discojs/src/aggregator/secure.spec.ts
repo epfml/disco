@@ -35,19 +35,18 @@ describe("secret shares test", () => {
       .toList();
   }
 
-  it("recover secrets from shares", async () => {
+  it("recover secrets from shares", () => {
     const recovered = buildShares().map((shares) => sum(shares));
-    const equalities = await Promise.all(
+    assert.isTrue(
       (
         recovered.zip(secrets) as List<[WeightsContainer, WeightsContainer]>
-      ).map(([actual, expected]) => actual.equals(expected, epsilon)),
+      ).every(([actual, expected]) => actual.equals(expected, epsilon)),
     );
-    assert.isTrue(equalities.every((equal) => equal));
   });
 
-  it("derive aggregation result from partial sums", async () => {
+  it("derive aggregation result from partial sums", () => {
     const actual = avg(buildPartialSums(buildShares()));
-    assert.isTrue(await actual.equals(expected, epsilon));
+    assert.isTrue(actual.equals(expected, epsilon));
   });
 });
 
@@ -77,13 +76,13 @@ describe("secure aggregator", () => {
 
     // biome-ignore lint/correctness/noFlatMapIdentity: .flatten convert to Collection and zipAll is picky
     for (const [secure, mean] of List(
-      await Promise.all(secureResults.sort().valueSeq().map(wsIntoArrays)),
+      secureResults.sort().valueSeq().map(wsIntoArrays),
     )
       .flatMap((x) => x)
       .flatMap((x) => x)
       .zipAll(
         // biome-ignore lint/correctness/noFlatMapIdentity: .flatten convert to Collection and zipAll is picky
-        List(await Promise.all(meanResults.sort().valueSeq().map(wsIntoArrays)))
+        List(meanResults.sort().valueSeq().map(wsIntoArrays))
           .flatMap((x) => x)
           .flatMap((x) => x),
       ))

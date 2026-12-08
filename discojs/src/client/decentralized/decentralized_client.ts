@@ -1,7 +1,7 @@
 import createDebug from "debug";
 import { Map, Set } from "immutable";
 
-import { WeightsContainer } from "#weights/index";
+import type { WeightsContainer } from "#weights/index";
 import type { Model } from "#models/index";
 import type { DataType } from "#types/index";
 import { weightsEncode, weightsDecode } from "#serialization/index";
@@ -68,10 +68,6 @@ export class DecentralizedClient extends Client<"decentralized"> {
   // Used to handle timeouts and promise resolving after calling disconnect
   private get isDisconnected(): boolean {
     return this._server === undefined;
-  }
-
-  private cloneWeights(weights: WeightsContainer): WeightsContainer {
-    return new WeightsContainer(weights.weights.map((t) => t.clone()));
   }
 
   /**
@@ -539,55 +535,50 @@ export class DecentralizedClient extends Client<"decentralized"> {
         throw new Error("peer's connections is undefined");
       }
       // Generate our payloads for this communication round and send them to all ready connected peers
-      // Aggregation may complete while payloads are being encoded and sent, so
-      // every contribution in this exchange must retain the same round number.
+      // Adding our own contribution may complete the aggregation before the
+      // other payloads are sent, so every contribution in this exchange must
+      // retain the same round number.
       const aggregationRound = this.aggregator.round;
       const payloads = this.aggregator.makePayloads(result);
-      const sent = Promise.all(
-        payloads
-          .entrySeq()
-          .map(async ([id, payload]) => {
-            try {
-              if (id === this.ownId) {
-                // add our own contribution to the aggregator, which takes a copy
-                this.aggregator.add(
-                  this.ownId,
-                  payload,
-                  aggregationRound,
-                  communicationRound,
-                );
-                return;
-              }
-
-              const peer = connections.get(id);
-              if (peer === undefined) return;
-
-              const encoded = await weightsEncode(payload);
-
-              const msg: messages.PeerMessage = {
-                type: MType.Payload,
-                peer: id,
-                aggregationRound,
-                communicationRound,
-                payload: encoded,
-              };
-
-              peer.send(msg);
-
-              debug(
-                `[${shortenId(this.ownId)}] send weight update to peer ${shortenId(msg.peer)}` +
-                  ` for round (%d, %d)`,
+      try {
+        payloads.forEach((payload, id) => {
+          try {
+            if (id === this.ownId) {
+              // add our own contribution to the aggregator, which takes a copy
+              this.aggregator.add(
+                this.ownId,
+                payload,
                 aggregationRound,
                 communicationRound,
               );
-            } finally {
-              payload.dispose();
+              return;
             }
-          })
-          .toArray(),
-      );
-      try {
-        await sent;
+
+            const peer = connections.get(id);
+            if (peer === undefined) return;
+
+            const encoded = weightsEncode(payload);
+
+            const msg: messages.PeerMessage = {
+              type: MType.Payload,
+              peer: id,
+              aggregationRound,
+              communicationRound,
+              payload: encoded,
+            };
+
+            peer.send(msg);
+
+            debug(
+              `[${shortenId(this.ownId)}] send weight update to peer ${shortenId(msg.peer)}` +
+                ` for round (%d, %d)`,
+              aggregationRound,
+              communicationRound,
+            );
+          } finally {
+            payload.dispose();
+          }
+        });
       } catch (e) {
         disposeResult();
         throw e;
@@ -667,8 +658,8 @@ export class DecentralizedClient extends Client<"decentralized"> {
       return;
     }
 
-    const modelCopy = this.cloneWeights(model);
-    const encoded = await weightsEncode(modelCopy);
+    const modelCopy = model.clone();
+    const encoded = weightsEncode(modelCopy);
     const message: messages.SharedModel = {
       type: MType.SharedModel,
       model: encoded,
@@ -681,7 +672,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
   override finishRound(latestWeights: WeightsContainer): void {
     // Set the new latest model
     this.#latestModel?.dispose();
-    this.#latestModel = this.cloneWeights(latestWeights);
+    this.#latestModel = latestWeights.clone();
 
     // Mark round as finished so that model synchronization can proceed
     this.#resolveRoundFinished?.();

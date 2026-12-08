@@ -21,7 +21,7 @@ export abstract class Model<D extends DataType> implements Disposable {
 
   // TODO don't allow external access but upgrade train to return weights on every epoch
   /**
-   * Return training state
+   * Return a copy of the training state, which later training doesn't change
    *
    * Asynchronous because reading weights back from the GPU is asynchronous in the browser.
    */

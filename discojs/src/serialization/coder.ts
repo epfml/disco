@@ -21,7 +21,7 @@ function copy(arr: Uint8Array): Uint8Array<ArrayBuffer> {
 
 // to avoid mapping every ArrayBuffer to Uint8Array,
 // we register our own convertors for the type we know are needed
-// type id are arbitrally taken from msgpack-lite
+// type id are arbitrarily taken from msgpack-lite
 // https://www.npmjs.com/package/msgpack-lite#extension-types
 const CODEC = new msgpack.ExtensionCodec();
 // used by encoded weights
