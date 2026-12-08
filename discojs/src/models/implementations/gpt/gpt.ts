@@ -55,7 +55,7 @@ export class GPT extends Model<"text"> {
     this.#vocabSize = partialConfig?.vocabSize ?? DefaultGPTConfig.vocabSize;
   }
 
-  setDebugLabel(label: string): void {
+  override setDebugLabel(label: string): void {
     this.model.setDebugLabel(label);
   }
 
@@ -63,7 +63,7 @@ export class GPT extends Model<"text"> {
     this.model.setGoldfishLoss(config);
   }
 
-  setLearningRate(lr: number): void {
+  override setLearningRate(lr: number): void {
     this.model.setLearningRate(lr);
   }
 
