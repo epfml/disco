@@ -7,7 +7,7 @@ import { Client } from "#client/client";
 import { Dataset } from "#dataset/index";
 import type { Batched } from "#dataset/index";
 import type { BatchLogs, TrainOptions } from "#models/index";
-import { EpochLogs, Model } from "#models/index";
+import { EpochLogs, Model, TFJS } from "#models/index";
 import type { Task } from "#task/index";
 import { Disco } from "#training/disco";
 import type {
@@ -850,6 +850,77 @@ describe("Trainer", () => {
       expect(cloneSpy).toHaveBeenCalledTimes(2);
     } finally {
       cloneSpy.mockRestore();
+      trainer[Symbol.dispose]();
+      expect(tf.memory().numTensors).toBe(baseline);
+    }
+  });
+
+  it("drives TFJS training hooks end-to-end through Trainer without leaking tensors", async () => {
+    const baseline = tf.memory().numTensors;
+    const task = createTabularTask({ epochs: 2, roundDuration: 1 });
+    const client = new FakeFederatedClient(task);
+
+    const seenStages: string[] = [];
+    const trainer = new Trainer(task, client, {
+      trainingHooks: [
+        {
+          onRoundBegin: (ctx) => {
+            seenStages.push(`roundBegin:${ctx.clientRound}`);
+            ctx.roundStartTrainableWeights();
+          },
+          onBatchBegin: (ctx) => {
+            seenStages.push(`batchBegin:${ctx.batch}:${ctx.batchCount}`);
+          },
+          computeLoss: (baseLoss, ctx) =>
+            tf.tidy(() => {
+              const start = ctx.roundStartTrainableWeights();
+              const curr = ctx.model.trainableWeights;
+              const diff = tf.addN(
+                curr.weights.map((w, i) =>
+                  w.sub(start.weights[i]).square().sum(),
+                ),
+              );
+              return baseLoss.add(diff.mul(0.05)).asScalar();
+            }),
+          onBatchEnd: (_logs, ctx) => {
+            seenStages.push(`batchEnd:${ctx.batch}:${ctx.batchCount}`);
+          },
+          onRoundEnd: (ctx) => {
+            seenStages.push(`roundEnd:${ctx.clientRound}:${ctx.batchCount}`);
+          },
+        },
+      ],
+    });
+
+    const raw = tf.sequential({
+      layers: [
+        tf.layers.dense({ inputShape: [1], units: 1, activation: "sigmoid" }),
+      ],
+    });
+    raw.compile({
+      optimizer: "sgd",
+      loss: "binaryCrossentropy",
+      metrics: ["accuracy"],
+    });
+    trainer.model = new TFJS("tabular", raw);
+
+    try {
+      await runAllRounds(trainer, createTabularDataset(2));
+      expect(seenStages).toEqual([
+        "roundBegin:0",
+        "batchBegin:0:0",
+        "batchEnd:0:1",
+        "batchBegin:1:1",
+        "batchEnd:1:2",
+        "roundEnd:0:2",
+        "roundBegin:1",
+        "batchBegin:0:0",
+        "batchEnd:0:1",
+        "batchBegin:1:1",
+        "batchEnd:1:2",
+        "roundEnd:1:2",
+      ]);
+    } finally {
       trainer[Symbol.dispose]();
       expect(tf.memory().numTensors).toBe(baseline);
     }
