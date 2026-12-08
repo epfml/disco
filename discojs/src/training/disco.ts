@@ -370,12 +370,7 @@ export class Disco<D extends DataType, N extends Network> extends EventEmitter<{
 
   #setModelDebugLabel(model: Model<D>): void {
     if (this.#debugLabel === undefined) return;
-
-    const labeledModel = model as Model<D> & {
-      setDebugLabel?: (label: string) => void;
-    };
-
-    labeledModel.setDebugLabel?.(this.#debugLabel);
+    model.setDebugLabel(this.#debugLabel);
   }
 
   #setModelTrainingOptions(model: Model<D>): void {
