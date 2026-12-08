@@ -1,0 +1,196 @@
+{
+  "name": "Learning rate sweep of H2 (label skew Dir(0.1)) for the ES benchmark over seeds, each seed with its own partitions and model initialization: every dataset and model (CIFAR-10 and CIFAR-100 with LeNet-5 and the FedDyn CNN, Covertype with the MLPs 32-16-8 and 512-512-512), learning rates 0.003, 0.01, 0.03, 0.1 and 0.3 for CIFAR and 0.01, 0.03, 0.1, 0.3 and 1 for Covertype (the rates of es_lr_r75 without those that diverge on H0, and 0.003 as heterogeneity lowers the best rate), 125 rounds of 2 epochs (the rounds of H2 in the benchmark), seeds 0, 1 and 2, chosen on the clients' validation sets by pick_lr.py",
+  "seeds": [0, 1, 2],
+  "defaults": {
+    "numberOfUsers": 10,
+    "epochs": 250,
+    "roundDuration": 2,
+    "batchSize": 32,
+    "validationSplit": 0,
+    "validationMode": "both",
+    "pushTask": true,
+    "saveLogs": true
+  },
+  "experiments": [
+    {
+      "testID": "cifar10_lenet5_H2_lr3e-3_r125",
+      "task": "cifar10_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_{seed}/H2",
+      "learningRate": 0.003
+    },
+    {
+      "testID": "cifar10_lenet5_H2_lr1e-2_r125",
+      "task": "cifar10_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_{seed}/H2",
+      "learningRate": 0.01
+    },
+    {
+      "testID": "cifar10_lenet5_H2_lr3e-2_r125",
+      "task": "cifar10_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_{seed}/H2",
+      "learningRate": 0.03
+    },
+    {
+      "testID": "cifar10_lenet5_H2_lr1e-1_r125",
+      "task": "cifar10_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_{seed}/H2",
+      "learningRate": 0.1
+    },
+    {
+      "testID": "cifar10_lenet5_H2_lr3e-1_r125",
+      "task": "cifar10_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_{seed}/H2",
+      "learningRate": 0.3
+    },
+    {
+      "testID": "cifar10_cnn_H2_lr3e-3_r125",
+      "task": "cifar10_cnn",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_{seed}/H2",
+      "learningRate": 0.003
+    },
+    {
+      "testID": "cifar10_cnn_H2_lr1e-2_r125",
+      "task": "cifar10_cnn",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_{seed}/H2",
+      "learningRate": 0.01
+    },
+    {
+      "testID": "cifar10_cnn_H2_lr3e-2_r125",
+      "task": "cifar10_cnn",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_{seed}/H2",
+      "learningRate": 0.03
+    },
+    {
+      "testID": "cifar10_cnn_H2_lr1e-1_r125",
+      "task": "cifar10_cnn",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_{seed}/H2",
+      "learningRate": 0.1
+    },
+    {
+      "testID": "cifar10_cnn_H2_lr3e-1_r125",
+      "task": "cifar10_cnn",
+      "datasetPath": "../datasets/ES-benchmark/cifar10/partitions/seed_{seed}/H2",
+      "learningRate": 0.3
+    },
+    {
+      "testID": "cifar100_lenet5_H2_lr3e-3_r125",
+      "task": "cifar100_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar100/partitions/seed_{seed}/H2",
+      "learningRate": 0.003
+    },
+    {
+      "testID": "cifar100_lenet5_H2_lr1e-2_r125",
+      "task": "cifar100_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar100/partitions/seed_{seed}/H2",
+      "learningRate": 0.01
+    },
+    {
+      "testID": "cifar100_lenet5_H2_lr3e-2_r125",
+      "task": "cifar100_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar100/partitions/seed_{seed}/H2",
+      "learningRate": 0.03
+    },
+    {
+      "testID": "cifar100_lenet5_H2_lr1e-1_r125",
+      "task": "cifar100_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar100/partitions/seed_{seed}/H2",
+      "learningRate": 0.1
+    },
+    {
+      "testID": "cifar100_lenet5_H2_lr3e-1_r125",
+      "task": "cifar100_lenet5",
+      "datasetPath": "../datasets/ES-benchmark/cifar100/partitions/seed_{seed}/H2",
+      "learningRate": 0.3
+    },
+    {
+      "testID": "cifar100_cnn_H2_lr3e-3_r125",
+      "task": "cifar100_cnn",
+      "datasetPath": "../datasets/ES-benchmark/cifar100/partitions/seed_{seed}/H2",
+      "learningRate": 0.003
+    },
+    {
+      "testID": "cifar100_cnn_H2_lr1e-2_r125",
+      "task": "cifar100_cnn",
+      "datasetPath": "../datasets/ES-benchmark/cifar100/partitions/seed_{seed}/H2",
+      "learningRate": 0.01
+    },
+    {
+      "testID": "cifar100_cnn_H2_lr3e-2_r125",
+      "task": "cifar100_cnn",
+      "datasetPath": "../datasets/ES-benchmark/cifar100/partitions/seed_{seed}/H2",
+      "learningRate": 0.03
+    },
+    {
+      "testID": "cifar100_cnn_H2_lr1e-1_r125",
+      "task": "cifar100_cnn",
+      "datasetPath": "../datasets/ES-benchmark/cifar100/partitions/seed_{seed}/H2",
+      "learningRate": 0.1
+    },
+    {
+      "testID": "cifar100_cnn_H2_lr3e-1_r125",
+      "task": "cifar100_cnn",
+      "datasetPath": "../datasets/ES-benchmark/cifar100/partitions/seed_{seed}/H2",
+      "learningRate": 0.3
+    },
+    {
+      "testID": "covertype_mlp_H2_lr1e-2_r125",
+      "task": "covertype_mlp",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_{seed}/H2",
+      "learningRate": 0.01
+    },
+    {
+      "testID": "covertype_mlp_H2_lr3e-2_r125",
+      "task": "covertype_mlp",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_{seed}/H2",
+      "learningRate": 0.03
+    },
+    {
+      "testID": "covertype_mlp_H2_lr1e-1_r125",
+      "task": "covertype_mlp",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_{seed}/H2",
+      "learningRate": 0.1
+    },
+    {
+      "testID": "covertype_mlp_H2_lr3e-1_r125",
+      "task": "covertype_mlp",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_{seed}/H2",
+      "learningRate": 0.3
+    },
+    {
+      "testID": "covertype_mlp_H2_lr1e0_r125",
+      "task": "covertype_mlp",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_{seed}/H2",
+      "learningRate": 1.0
+    },
+    {
+      "testID": "covertype_mlp512_H2_lr1e-2_r125",
+      "task": "covertype_mlp512",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_{seed}/H2",
+      "learningRate": 0.01
+    },
+    {
+      "testID": "covertype_mlp512_H2_lr3e-2_r125",
+      "task": "covertype_mlp512",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_{seed}/H2",
+      "learningRate": 0.03
+    },
+    {
+      "testID": "covertype_mlp512_H2_lr1e-1_r125",
+      "task": "covertype_mlp512",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_{seed}/H2",
+      "learningRate": 0.1
+    },
+    {
+      "testID": "covertype_mlp512_H2_lr3e-1_r125",
+      "task": "covertype_mlp512",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_{seed}/H2",
+      "learningRate": 0.3
+    },
+    {
+      "testID": "covertype_mlp512_H2_lr1e0_r125",
+      "task": "covertype_mlp512",
+      "datasetPath": "../datasets/ES-benchmark/covertype/partitions/seed_{seed}/H2",
+      "learningRate": 1.0
+    }
+  ]
+}
