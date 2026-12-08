@@ -125,4 +125,68 @@ describe("training config schema", () => {
       }),
     ).toThrow();
   });
+
+  it("validates and defaults training.strategy across standard and fedprox and round-trips through JSON", async () => {
+    const base = await defaultTasks.titanic.getTask();
+
+    const parsedStandard = TrainingInformation.baseSchema.parse({
+      ...base.trainingInformation,
+      training: { strategy: { name: "standard" } },
+    });
+    expect(parsedStandard.training).toEqual({
+      strategy: { name: "standard" },
+    });
+
+    const parsedStandardEmptyParams = TrainingInformation.baseSchema.parse({
+      ...base.trainingInformation,
+      training: { strategy: { name: "standard", params: {} } },
+    });
+    expect(parsedStandardEmptyParams.training).toEqual({
+      strategy: { name: "standard", params: undefined },
+    });
+
+    expect(() =>
+      TrainingInformation.baseSchema.parse({
+        ...base.trainingInformation,
+        training: { strategy: { name: "standard", params: { mu: 0.1 } } },
+      }),
+    ).toThrow();
+
+    const parsedDefaultFedProx = TrainingInformation.baseSchema.parse({
+      ...base.trainingInformation,
+      training: { strategy: { name: "fedprox" } },
+    });
+    expect(parsedDefaultFedProx.training).toEqual({
+      strategy: { name: "fedprox", params: { mu: 0.01 } },
+    });
+
+    const fedproxTask = {
+      ...base,
+      trainingInformation: {
+        ...base.trainingInformation,
+        training: {
+          strategy: { name: "fedprox" as const, params: { mu: 0.05 } },
+        },
+      },
+    };
+    const roundTripped = await deserializeFromJSON(
+      serializeToJSON(fedproxTask),
+    );
+    expect(roundTripped).toEqual(fedproxTask);
+
+    for (const invalidStrategy of [
+      { name: "unknown" },
+      { name: "fedprox", params: { mu: 0 } },
+      { name: "fedprox", params: { mu: -0.1 } },
+      { name: "fedprox", params: { mu: "0.1" } },
+      { name: "fedprox", params: { mu: 0.1, extra: true } },
+    ]) {
+      expect(() =>
+        TrainingInformation.baseSchema.parse({
+          ...base.trainingInformation,
+          training: { strategy: invalidStrategy },
+        }),
+      ).toThrow();
+    }
+  });
 });
