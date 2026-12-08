@@ -32,7 +32,14 @@ export type { Client, NodeID, RoundStats } from "./client/index.js";
 export { WeightsContainer, avg } from "./weights/index.js";
 
 export { Disco } from "./training/index.js";
-export type { RoundLogs, RoundStatus, SummaryLogs } from "./training/index.js";
+export type {
+  RoundLogs,
+  RoundStatus,
+  SummaryLogs,
+  HookContext,
+  TrainingHook,
+  CommunicationTransform,
+} from "./training/index.js";
 
 export { Validator } from "./validator.js";
 
