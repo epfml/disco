@@ -91,6 +91,10 @@ class AdamW extends tf.AdamOptimizer {
     this.gradientClipNorm = p.gradientClipNorm;
   }
 
+  setLearningRate(lr: number): void {
+    this.learningRate = lr;
+  }
+
   override applyGradients(
     variableGradients:
       | Record<string, tf.Variable>
@@ -100,15 +104,17 @@ class AdamW extends tf.AdamOptimizer {
       ? variableGradients.map((v) => v.name)
       : Object.keys(variableGradients);
 
-    varNames.forEach((name: string) => {
-      if (this.includeInWeightDecay.includes(name)) {
-        const value = tf.engine().registeredVariables[name];
-        const newValue: tf.Tensor = tf.sub(
-          value,
-          tf.mul(this.learningRate, tf.mul(value, this.weightDecayRate)),
-        );
-        value.assign(newValue);
-      }
+    tf.tidy(() => {
+      varNames.forEach((name: string) => {
+        if (this.includeInWeightDecay.includes(name)) {
+          const value = tf.engine().registeredVariables[name];
+          const newValue: tf.Tensor = tf.sub(
+            value,
+            tf.mul(this.learningRate, tf.mul(value, this.weightDecayRate)),
+          );
+          value.assign(newValue);
+        }
+      });
     });
 
     super.applyGradients(variableGradients);
@@ -123,25 +129,20 @@ function getCustomAdam(
   const includeInWeightDecay: string[] = [];
   const excludeFromWeightDecay: string[] = [];
 
-  // TODO unsafe cast
-  const namedWeights = (
-    model as unknown as Record<
-      "getNamedWeights",
-      () => Array<{ name: string; tensor: tf.Tensor }>
-    >
-  ).getNamedWeights();
-
-  namedWeights.forEach((v) => {
+  for (const weight of model.trainableWeights) {
+    // Use registered variable names (which include TFJS deduplication suffixes
+    // like `_1`) so multi-client runs match `variableGradients` keys.
+    const varName = (weight.read() as tf.Variable).name;
     if (
-      v.name.includes("bias") ||
-      v.name.includes("normalization") ||
-      v.name.includes("emb")
+      varName.includes("bias") ||
+      varName.includes("normalization") ||
+      varName.includes("emb")
     ) {
-      excludeFromWeightDecay.push(v.name);
+      excludeFromWeightDecay.push(varName);
     } else {
-      includeInWeightDecay.push(v.name);
+      includeInWeightDecay.push(varName);
     }
-  });
+  }
 
   return new AdamW({
     learningRate: lr,
