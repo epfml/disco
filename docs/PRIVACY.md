@@ -140,3 +140,14 @@ can be found [HERE](TASK.md).
 The user can change the size of the interval from which random numbers are drawn to fill the additive secret shares.
 This allows the user to control the trade-off between accuracy and privacy.
 Larger values for `maxShareValue` provide better privacy protection, while smaller values provide better reconstruction accuracy.
+
+## Weighting contributions by number of samples
+
+A task using the `mean` aggregation strategy can weight each client's contribution by the number of samples it trained on, with `aggregationParams: { weightBySamples: true }` in the [task configuration](TASK.md). This option makes every client share one more piece of information about its data:
+
+- In federated learning, each client sends the number of samples it trained on during the round to the server.
+- In decentralized learning, each client sends it to the other peers of the round. The server doesn't receive it.
+
+With epoch-based rounds, it leaks the size of the client's training set.
+
+Note that the number is reported by the client itself and isn't verified or verifiable by the server or other clients.
