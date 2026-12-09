@@ -22,7 +22,11 @@ export const aggregationConfigSchema = z.discriminatedUnion(
   [
     z.object({
       aggregationStrategy: z.literal("mean"),
-      aggregationParams: z.undefined().optional(),
+      aggregationParams: z
+        .strictObject({
+          weightBySamples: z.boolean().default(false),
+        })
+        .optional(), // Otherwise we would need to specify weightBySamples for all default tasks
     }),
     z.object({
       aggregationStrategy: z.literal("byzantine"),

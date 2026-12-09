@@ -32,6 +32,25 @@ describe("federated server aggregator", () => {
     expect(aggregator).to.be.instanceOf(MeanAggregator);
   });
 
+  it("builds a mean aggregator weighting by samples when the task asks for it", async () => {
+    const task = await defaultTasks.titanic.getTask();
+    const aggregator = getFederatedServerAggregator({
+      ...task,
+      trainingInformation: {
+        ...task.trainingInformation,
+        aggregationStrategy: "mean",
+        aggregationParams: { weightBySamples: true },
+      },
+    });
+    aggregator.setNodes(Set.of("client 1", "client 2"));
+
+    const aggregated = aggregator.getPromiseForAggregation();
+    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, 1);
+    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, 3);
+
+    expect(await WeightsContainer.of([3]).equals(await aggregated)).to.be.true;
+  });
+
   it("builds a byzantine aggregator from the task", async () => {
     const aggregator = getFederatedServerAggregator(await getByzantineTask());
     expect(aggregator).to.be.instanceOf(ByzantineRobustAggregator);

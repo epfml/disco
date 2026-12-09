@@ -98,3 +98,34 @@ export function avg(
     summed.dispose();
   }
 }
+
+/**
+ * Averages the weights based on the given coefficients.
+ * @param weights The list of weights to average
+ * @param coefficients How much each of the weights counts, in the same order
+ * @returns The averaged weights
+ */
+export function weightedAvg(
+  weights: Iterable<WeightsLike | WeightsContainer>,
+  coefficients: Iterable<number>,
+): WeightsContainer {
+  const ws = parseWeights(weights);
+  const cs = List(coefficients);
+  if (cs.size !== ws.size) {
+    throw new Error(
+      `expected ${ws.size} coefficients but found ${cs.size}, one is needed per weights`,
+    );
+  }
+
+  const total = cs.reduce((a, b) => a + b, 0);
+
+  // Scale by the share of the total rather than by the raw coefficient,
+  // as multiplying weights by large coefficients can lose float precision
+  const scaled = ws.zip(cs).map(([w, c]) => w.map((t) => t.mul(c / total)));
+
+  try {
+    return sum(scaled);
+  } finally {
+    scaled.forEach((w) => w.dispose());
+  }
+}

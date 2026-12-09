@@ -1,8 +1,8 @@
-import type { Map } from "immutable";
+import { Map } from "immutable";
 
 import type { WeightsContainer } from "#weights/index";
 import type { NodeID } from "#client/types";
-import { avg as computeAvg } from "#weights/index";
+import { avg as computeAvg, weightedAvg } from "#weights/index";
 
 import { AggregationStep } from "#aggregator/aggregator";
 import type { ThresholdType } from "#aggregator/multiround";
@@ -15,15 +15,52 @@ import { MultiRoundAggregator } from "#aggregator/multiround";
  */
 export class MeanAggregator extends MultiRoundAggregator {
   /**
+   * Whether to weight contributions by the number of samples
+   */
+  private weightBySamples: boolean;
+  /**
+   * Number of samples each node trained on
+   */
+  private nbSamples: Map<NodeID, number> = Map();
+
+  /**
    * Create a mean aggregator that averages all weight updates received when a specified threshold is met.
    * By default, initializes an aggregator that waits for 100% of the nodes' contributions and that
    * only accepts contributions from the current round (drops contributions from previous rounds).
+   *
+   * @param weightBySamples if true, each contribution counts proportionally to the number
+   * of samples its node trained on, otherwise every contribution counts the same
    */
-  constructor(roundCutoff = 0, threshold = 1, thresholdType?: ThresholdType) {
+  constructor(
+    roundCutoff = 0,
+    threshold = 1,
+    thresholdType?: ThresholdType,
+    weightBySamples = false,
+  ) {
     super(roundCutoff, threshold, thresholdType);
+    this.weightBySamples = weightBySamples;
   }
 
-  override _add(nodeId: NodeID, contribution: WeightsContainer): void {
+  override _add(
+    nodeId: NodeID,
+    contribution: WeightsContainer,
+    _communicationRound?: number,
+    nbSamples?: number,
+  ): void {
+    if (this.weightBySamples) {
+      // Guard against invalid number of samples
+      if (
+        nbSamples === undefined ||
+        !Number.isInteger(nbSamples) ||
+        nbSamples < 1
+      ) {
+        throw new Error(
+          `number of samples must be a positive integer, got ${nbSamples}`,
+        );
+      }
+      this.nbSamples = this.nbSamples.set(nodeId, nbSamples);
+    }
+
     const previous = this.contributions.getIn([0, nodeId]) as
       | WeightsContainer
       | undefined;
@@ -48,9 +85,23 @@ export class MeanAggregator extends MultiRoundAggregator {
     this.log(AggregationStep.AGGREGATE);
 
     const contributions = Array.from(currentContributions.values());
-    const avg = computeAvg(contributions);
+    const result = this.weightBySamples
+      ? weightedAvg(contributions, this.nbSamplesOf(currentContributions))
+      : computeAvg(contributions);
     contributions.forEach((contribution) => contribution.dispose());
-    return avg;
+    // We should reset the number of samples for the next round
+    this.nbSamples = Map();
+    return result;
+  }
+
+  /** Returns the number of samples with each contribution, in the same order. */
+  private nbSamplesOf(contributions: Map<NodeID, WeightsContainer>): number[] {
+    return Array.from(contributions.keys()).map((nodeId) => {
+      const nbSamples = this.nbSamples.get(nodeId);
+      if (nbSamples === undefined)
+        throw new Error(`missing number of samples of node ${nodeId}`);
+      return nbSamples;
+    });
   }
 
   override makePayloads(

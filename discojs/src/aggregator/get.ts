@@ -117,7 +117,12 @@ function getMultiRoundAggregator(
       );
     }
     case "mean":
-      return new MeanAggregator(roundCutOff, threshold, thresholdType);
+      return new MeanAggregator(
+        roundCutOff,
+        threshold,
+        thresholdType,
+        aggregationConfig.aggregationParams?.weightBySamples,
+      );
     case "secure":
       throw new Error("secure aggregation is not a multi-round aggregator");
   }
