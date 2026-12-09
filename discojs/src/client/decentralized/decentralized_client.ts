@@ -7,6 +7,7 @@ import type { DataType } from "#types/index";
 import { weightsEncode, weightsDecode } from "#serialization/index";
 import type { Aggregator } from "#aggregator/index";
 import type { Task } from "#task/index";
+import { isWeightedBySamples } from "#task/index";
 import type { PeerFactory } from "#client/decentralized/peer";
 import { Client } from "#client/client";
 import type { NodeID } from "#client/types";
@@ -304,6 +305,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
 
   override async onRoundEndCommunication(
     weights: WeightsContainer,
+    nbSamples: number,
   ): Promise<WeightsContainer> {
     if (this.aggregationResult === undefined) {
       throw new TypeError("aggregation result promise is undefined");
@@ -359,7 +361,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
       }
     }
     // Exchange weight updates with peers and return aggregated weights
-    return await this.exchangeWeightUpdates(weights);
+    return await this.exchangeWeightUpdates(weights, nbSamples);
   }
 
   /**
@@ -490,11 +492,14 @@ export class DecentralizedClient extends Client<"decentralized"> {
                   message.communicationRound,
                 ),
               );
+              // Throws on a missing or invalid number of samples when the task weights
+              // contributions by it, which drops the contribution in the catch below
               this.aggregator.add(
                 peerId,
                 decoded,
                 message.aggregationRound,
                 message.communicationRound,
+                message.nbSamples,
               );
             }
           } finally {
@@ -513,6 +518,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
 
   private async exchangeWeightUpdates(
     weights: WeightsContainer,
+    nbSamples: number,
   ): Promise<WeightsContainer> {
     if (this.aggregationResult === undefined) {
       throw new TypeError("aggregation result promise is undefined");
@@ -555,6 +561,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
                   payload,
                   aggregationRound,
                   communicationRound,
+                  nbSamples,
                 );
                 return;
               }
@@ -571,6 +578,9 @@ export class DecentralizedClient extends Client<"decentralized"> {
                 communicationRound,
                 payload: encoded,
               };
+              // The number of samples is added only if the task weights contributions by it
+              if (isWeightedBySamples(this.task.trainingInformation))
+                msg.nbSamples = nbSamples;
 
               peer.send(msg);
 

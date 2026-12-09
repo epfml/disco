@@ -466,7 +466,10 @@ describe("peer failing to begin a round", () => {
 
       // the round never completes, the peers of every round are unreachable
       let failedRoundStart = givesUpOnRound();
-      const round = client.onRoundEndCommunication(new WeightsContainer([[1]]));
+      const round = client.onRoundEndCommunication(
+        new WeightsContainer([[1]]),
+        1,
+      );
       round.catch(() => undefined);
 
       // failing to connect to the round's peers
@@ -559,6 +562,7 @@ describe("client disconnecting while waiting on the server", () => {
         await client.onRoundBeginCommunication();
         const round = client.onRoundEndCommunication(
           new WeightsContainer([[1]]),
+          1,
         );
         await settled();
 
@@ -798,6 +802,7 @@ describe("client disconnecting while waiting on the server", () => {
         await client.onRoundBeginCommunication();
         const round = client.onRoundEndCommunication(
           new WeightsContainer([[1]]),
+          1,
         );
         // Wait until the client starts connecting to the peers of the round
         // It gets stuck trying to connect as the peer is unreachable
@@ -830,6 +835,7 @@ describe("client disconnecting while waiting on the server", () => {
         await client.onRoundBeginCommunication();
         const round = client.onRoundEndCommunication(
           new WeightsContainer([[1]]),
+          1,
         );
         // Wait until the client starts connecting to the peers of the round
         // It gets stuck trying to connect as the peer is unreachable
