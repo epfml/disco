@@ -94,6 +94,16 @@
               }}
             </td>
           </tr>
+          <tr v-if="task.trainingInformation.aggregationStrategy === 'mean'">
+            <th>Contributions weighted by number of samples</th>
+            <td>
+              {{
+                task.trainingInformation.aggregationParams?.weightBySamples
+                  ? "Yes"
+                  : "No"
+              }}
+            </td>
+          </tr>
           <template
             v-if="task.trainingInformation.aggregationStrategy === 'byzantine'"
           >
