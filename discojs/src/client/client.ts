@@ -93,10 +93,12 @@ export abstract class Client<N extends Network> extends EventEmitter<{
   /**
    * Communication callback called the end of every training round.
    * @param weights The local weight update resulting for the current local training round
+   * @param nbSamples The number of samples trained on during the current local training round
    * @returns aggregated weights or the local weights upon error
    */
   abstract onRoundEndCommunication(
     weights: WeightsContainer,
+    nbSamples: number,
   ): Promise<WeightsContainer>;
 
   /**
