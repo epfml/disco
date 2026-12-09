@@ -183,3 +183,19 @@ export function parseAggregationConfig(
     aggregationParams: info.aggregationParams,
   });
 }
+
+/**
+ * Whether contributions are weighted by the number of samples their node trained on.
+ */
+export function isWeightedBySamples(
+  info: Pick<
+    TrainingInformation<DataType, Network>,
+    "aggregationStrategy" | "aggregationParams"
+  >,
+): boolean {
+  const config = parseAggregationConfig(info);
+  return (
+    config.aggregationStrategy === "mean" &&
+    config.aggregationParams?.weightBySamples === true
+  );
+}

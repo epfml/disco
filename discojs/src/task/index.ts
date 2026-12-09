@@ -4,6 +4,7 @@ export {
   TrainingInformation,
   aggregationConfigSchema,
   parseAggregationConfig,
+  isWeightedBySamples,
   FEDERATED_AGGREGATION_STRATEGIES,
   DECENTRALIZED_AGGREGATION_STRATEGIES,
 } from "./training_information.js";
