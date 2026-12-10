@@ -1,4 +1,3 @@
-import * as tf from "@tensorflow/tfjs";
 import { assert, describe, it } from "vitest";
 
 import { WeightsContainer } from "#weights/index";
@@ -6,29 +5,17 @@ import { encode as encodeGeneric, isEncoded } from "#serialization/coder";
 import { encode, decode } from "#serialization/weights";
 
 describe("weights", () => {
-  it("can encode what it decodes", async () => {
-    const weights = WeightsContainer.of([1], [2], [3]);
+  it("can encode what it decodes", () => {
+    const weights = new WeightsContainer([
+      { shape: [2, 3], data: new Float32Array([1, 2, 3, 4, 5, 6]) },
+      { shape: [1], data: new Float32Array([7]) },
+    ]);
 
-    const encoded = await encode(weights);
+    const encoded = encode(weights);
     assert.isTrue(isEncoded(encoded));
     const decoded = decode(encoded);
 
-    assert.sameDeepOrderedMembers(
-      Array.from(
-        (
-          await Promise.all(
-            decoded.weights.map(async (w) => await w.data<"float32">()),
-          )
-        ).entries(),
-      ),
-      Array.from(
-        (
-          await Promise.all(
-            weights.weights.map(async (w) => await w.data<"float32">()),
-          )
-        ).entries(),
-      ),
-    );
+    assert.deepEqual(decoded.weights, weights.weights);
   });
 
   const malformedShapes: [string, number[]][] = [
@@ -38,15 +25,13 @@ describe("weights", () => {
     ["NaN dimension", [Number.NaN]],
   ];
   for (const [name, shape] of malformedShapes)
-    it(`rejects ${name} without leaking tensors`, () => {
+    it(`rejects ${name}`, () => {
       const encoded = encodeGeneric([
         { shape: [1], data: new Float32Array([1]) },
         { shape: [2], data: new Float32Array([1, 2]) },
         { shape, data: new Float32Array([1, 2]) },
       ]);
 
-      const before = tf.memory().numTensors;
       assert.throws(() => decode(encoded));
-      assert.equal(tf.memory().numTensors, before);
     });
 });

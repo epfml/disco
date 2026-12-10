@@ -1,0 +1,12 @@
+tfjs	webgl	peer	100000	11.2
+tfjs	webgl	clip	100000	16.4
+tfjs	webgl	peer	5000000	57.8
+tfjs	webgl	clip	5000000	147.0
+tfjs	webgl	peer	25000000	300.5
+tfjs	webgl	clip	25000000	684.7
+plain	webgl	peer	100000	6.4
+plain	webgl	clip	100000	3.1
+plain	webgl	peer	5000000	37.0
+plain	webgl	clip	5000000	88.2
+plain	webgl	peer	25000000	165.3
+plain	webgl	clip	25000000	436.5

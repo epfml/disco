@@ -1,7 +1,7 @@
 {
   "workspaces": {
     ".": {
-      "ignore": ["docs/**", "patches/**"],
+      "ignore": ["docs/**", "patches/**", "benchmarks/**"],
       "ignoreDependencies": ["typescript-eslint", "supports-color"]
     },
     "webapp": {

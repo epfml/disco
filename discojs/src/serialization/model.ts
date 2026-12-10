@@ -75,8 +75,8 @@ export async function encode(model: Model<DataType>): Promise<Encoded> {
       return encodeGeneric([Type.TFJS, ...serialized]);
     }
     case model instanceof GPT: {
-      const { weights, config } = model.serialize();
-      const serializedWeights = await w_encode(weights);
+      const { weights, config } = await model.serialize();
+      const serializedWeights = w_encode(weights);
       return encodeGeneric([Type.GPT, serializedWeights, config]);
     }
     default:
@@ -143,13 +143,7 @@ export async function decode(encoded: Encoded): Promise<Model<DataType>> {
         throw new Error(
           "invalid encoding, gpt-tfjs model weights should be an encoding of its weights",
         );
-      const weights = w_decode(rawModel);
-      // the model's variables take their own reference, free the decoded ones
-      try {
-        return GPT.deserialize({ weights, config });
-      } finally {
-        weights.dispose();
-      }
+      return GPT.deserialize({ weights: w_decode(rawModel), config });
     }
     default:
       throw new Error("invalid encoding, model type unrecognized");

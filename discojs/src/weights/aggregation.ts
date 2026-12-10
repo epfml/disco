@@ -1,10 +1,9 @@
 import { List } from "immutable";
-import * as tf from "@tensorflow/tfjs";
 
-import type { TensorLike } from "#weights/weights_container";
+import type { WeightLike } from "#weights/weights_container";
 import { WeightsContainer } from "#weights/weights_container";
 
-type WeightsLike = Iterable<TensorLike>;
+type WeightsLike = Iterable<WeightLike>;
 
 function parseWeights(
   weights: Iterable<WeightsLike | WeightsContainer>,
@@ -29,35 +28,17 @@ function parseWeights(
   return r;
 }
 
-/**
- * Folds the given iterable of weights with the binary operator, disposing each
- * intermediate result immediately.
- *
- * `tf.tidy` only frees the intermediates once the whole
- * fold is over, so the peak memory would grow with the number of operands.
- */
+/** Folds the given iterable of weights with the binary operator. */
 function reduce(
   weights: Iterable<WeightsLike | WeightsContainer>,
-  fn: (a: tf.Tensor, b: tf.Tensor) => tf.Tensor,
+  fn: (a: WeightsContainer, b: WeightsContainer) => WeightsContainer,
 ): WeightsContainer {
   const ws = parseWeights(weights);
 
   const first = ws.first();
   if (first === undefined) throw new Error("no weights to work with");
 
-  let acc = first.clone();
-  try {
-    for (const operand of ws.rest()) {
-      const next = acc.mapWith(operand, fn);
-      acc.dispose();
-      acc = next;
-    }
-  } catch (e) {
-    acc.dispose();
-    throw e;
-  }
-
-  return acc;
+  return ws.rest().reduce(fn, first);
 }
 
 /**
@@ -68,7 +49,7 @@ function reduce(
 export function sum(
   weights: Iterable<WeightsLike | WeightsContainer>,
 ): WeightsContainer {
-  return reduce(weights, tf.add);
+  return WeightsContainer.sum(parseWeights(weights));
 }
 
 /**
@@ -78,7 +59,7 @@ export function sum(
 export function diff(
   weights: Iterable<WeightsLike | WeightsContainer>,
 ): WeightsContainer {
-  return reduce(weights, tf.sub);
+  return reduce(weights, (a, b) => a.sub(b));
 }
 
 /**
@@ -90,11 +71,5 @@ export function avg(
   weights: Iterable<WeightsLike | WeightsContainer>,
 ): WeightsContainer {
   const ws = parseWeights(weights);
-  const summed = reduce(ws, tf.add);
-
-  try {
-    return summed.map((weight) => weight.div(ws.size));
-  } finally {
-    summed.dispose();
-  }
+  return sum(ws).mul(1 / ws.size);
 }

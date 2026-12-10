@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>MNIST browser suite</title>
+<style>
+  body {
+    font: 14px system-ui;
+    margin: 16px;
+    background: #fff;
+    color: #111;
+  }
+  pre {
+    background: #f4f4f4;
+    padding: 8px;
+  }
+</style>
+<pre id="log"></pre>
+<script type="module">
+  // Runs every browser configuration sequentially, each in a fresh worker, repetitions interleaved
+  const params = new URLSearchParams(location.search);
+  const reps = Number(params.get("reps") ?? 3);
+  const sizes = { small: 10000, large: 5000 };
+  const runtimes = ["tfjs-webgl", "burn-cpu", "burn-webgpu"];
+  window.suite = { results: [], done: false };
+  const log = (s) => (document.getElementById("log").textContent += s + "\n");
+
+  function runOne(runtime, model) {
+    return new Promise((resolve) => {
+      const worker = runtime.startsWith("burn")
+        ? new Worker("burn-worker.js", { type: "module" })
+        : new Worker("tfjs-worker.js");
+      const epochs = [];
+      let info;
+      worker.onerror = (e) => {
+        worker.terminate();
+        resolve({ error: e.message });
+      };
+      worker.onmessage = ({ data }) => {
+        if (data.info) info = data.info;
+        else if (data.done) {
+          worker.terminate();
+          resolve({ info, epochs });
+        } else epochs.push(data);
+      };
+      worker.postMessage({
+        epochs: 2,
+        backend: "webgl",
+        pkg: "pkg-gpu",
+        gpu: runtime === "burn-webgpu",
+        syncEveryBatch: true,
+        large: model === "large",
+        trainN: sizes[model],
+      });
+    });
+  }
+
+  for (let rep = 1; rep <= reps; rep++)
+    for (const model of ["small", "large"])
+      for (const runtime of runtimes) {
+        const start = performance.now();
+        const r = await runOne(runtime, model);
+        const row = {
+          rep,
+          model,
+          runtime,
+          train_n: sizes[model],
+          wall_s: (performance.now() - start) / 1000,
+          ...r,
+        };
+        window.suite.results.push(row);
+        log(JSON.stringify(row));
+      }
+  window.suite.done = true;
+  log("done");
+</script>

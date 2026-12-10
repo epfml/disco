@@ -30,7 +30,7 @@ describe("end-to-end federated titanic", () => {
       expect(lastEpoch.training.accuracy).to.be.greaterThan(0.4);
       expect(lastEpoch.validation?.accuracy).to.be.greaterThan(0.4);
     }
-    assert.isTrue(await m1.equals(m2));
+    assert.isTrue(m1.equals(m2));
   });
 
   it(
@@ -66,7 +66,7 @@ describe("end-to-end federated titanic", () => {
         expect(lastEpoch.training.accuracy).to.be.greaterThan(0.4);
         expect(lastEpoch.validation?.accuracy).to.be.greaterThan(0.4);
       }
-      assert.isTrue(await m1.equals(m2));
+      assert.isTrue(m1.equals(m2));
     },
   );
 });

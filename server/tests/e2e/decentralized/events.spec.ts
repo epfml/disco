@@ -240,7 +240,7 @@ describe("emit expected events", { timeout: 150_000 }, () => {
     await runsFullRound(user1, user2);
 
     // weights should have converged after exchanging updates
-    await expectPeersToAgreeOnModel(
+    expectPeersToAgreeOnModel(
       user1.modelsAtRoundBoundary,
       user2.modelsAtRoundBoundary,
     );
@@ -267,7 +267,7 @@ describe("emit expected events", { timeout: 150_000 }, () => {
     // user 3's model should have been synced to the latest global model,
     // i.e. the result of user 1 and user 2's last aggregation. User 1 hasn't
     // completed a new round, so that is still its latest round boundary.
-    await expectWSToBeClose(
+    expectWSToBeClose(
       await user3.syncedModel(),
       user1.modelsAtRoundBoundary.latest(),
     );
@@ -289,7 +289,7 @@ describe("emit expected events", { timeout: 150_000 }, () => {
     await runsFullRound(user1, user3);
 
     // weights should have converged between user 1 and user 3 too
-    await expectPeersToAgreeOnModel(
+    expectPeersToAgreeOnModel(
       user1.modelsAtRoundBoundary,
       user3.modelsAtRoundBoundary,
     );

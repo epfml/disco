@@ -1,5 +1,4 @@
 import type { Map } from "immutable";
-import * as tf from "@tensorflow/tfjs";
 import { AggregationStep } from "#aggregator/aggregator";
 import type { ThresholdType } from "#aggregator/multiround";
 import { MultiRoundAggregator } from "#aggregator/multiround";
@@ -60,15 +59,7 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
         : AggregationStep.ADD,
       nodeId,
     );
-    const previous = this.contributions.getIn([0, nodeId]) as
-      | WeightsContainer
-      | undefined;
-    previous?.dispose();
-
-    this.contributions = this.contributions.setIn(
-      [0, nodeId],
-      contribution.map((weight) => weight.clone()),
-    );
+    this.contributions = this.contributions.setIn([0, nodeId], contribution);
   }
 
   override aggregate(): WeightsContainer {
@@ -79,9 +70,8 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
     this.log(AggregationStep.AGGREGATE);
 
     // Step 1: Get the centering reference (previous aggregation or initial avg vector)
-    // Clone to avoid in-place modifications of the stored aggregate
     const centerReference =
-      this.prevAggregate?.clone() ?? avg(currentContributions.values());
+      this.prevAggregate ?? avg(currentContributions.values());
 
     // Step 2: Center the weights with respect to the reference
     const centeredWeights = Array.from(currentContributions.values()).map((w) =>
@@ -89,7 +79,7 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
     );
 
     // Step 3: Compute Frobenius norms for each centered weight
-    const normArray = centeredWeights.map((w) => frobeniusNorm(w));
+    const normArray = centeredWeights.map((w) => w.norm());
 
     // Step 4: Compute tau as the percentile of the norm array
     const tau = this.computePercentile(normArray, this.tauPercentile);
@@ -101,30 +91,15 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
       const safeNorm = Math.max(norm, 1e-12);
 
       const scaleFactor = Math.min(1, tau / safeNorm);
-      return w.map((t: tf.Tensor) => t.mul(scaleFactor));
+      return w.mul(scaleFactor);
     });
 
-    centeredWeights.forEach((w) => w.dispose());
-
     // Step 6: Average the clipped weights and add back the reference
-    const clippedAvg = avg(clippedWeights);
-    const result = centerReference.add(clippedAvg);
-
-    centerReference.dispose();
-    clippedWeights.forEach((w) => w.dispose());
-    clippedAvg.dispose();
+    const result = centerReference.add(avg(clippedWeights));
 
     // Step 7: Store result for next round
-    // Keep our own copy, the returned aggregate is owned (and disposed) by the caller
-    this.prevAggregate?.dispose();
-    this.prevAggregate = result.clone();
+    this.prevAggregate = result;
     return result;
-  }
-
-  override dispose(): void {
-    this.prevAggregate?.dispose();
-    this.prevAggregate = null;
-    super.dispose();
   }
 
   private computePercentile(array: number[], percentile: number): number {
@@ -147,17 +122,6 @@ export class PercentileClippingAggregator extends MultiRoundAggregator {
   override makePayloads(
     weights: WeightsContainer,
   ): Map<NodeID, WeightsContainer> {
-    return this.nodes.toMap().map(() => weights.clone());
+    return this.nodes.toMap().map(() => weights);
   }
-}
-
-function frobeniusNorm(w: WeightsContainer): number {
-  // Computes the Frobenius (L2) norm of all tensors in a WeightsContainer
-  return tf.tidy(() => {
-    const total = w.weights
-      .map((t) => tf.sum(tf.square(t)))
-      .reduce((a, b) => tf.add(a, b), tf.scalar(0));
-
-    return tf.sqrt(total).dataSync()[0];
-  });
 }

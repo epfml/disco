@@ -1,4 +1,5 @@
-import { Disco, WeightsContainer, defaultModels } from "@epfml/discojs";
+import { Disco, defaultModels } from "@epfml/discojs";
+import type { WeightsContainer } from "@epfml/discojs";
 import { describe, expect, it } from "vitest";
 import { datasets } from "../../utils.js";
 import {
@@ -13,9 +14,7 @@ const expectWeightsToEqual = (a: WeightsContainer, b: WeightsContainer) => {
   expect(a.weights.length).to.equal(b.weights.length);
 
   a.weights.forEach((w, i) => {
-    expect(Array.from(w.dataSync())).to.deep.equal(
-      Array.from(b.weights[i].dataSync()),
-    );
+    expect(Array.from(w.data)).to.deep.equal(Array.from(b.weights[i].data));
   });
 };
 
@@ -66,24 +65,22 @@ describe("end-to-end decentralized session", () => {
         await Promise.all([generatorUser1.next(), generatorUser2.next()]);
 
         // Existing participants should already have the same aggregated model.
-        await expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
+        expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
 
         // A completed round already installed the aggregated model, so the
         // peers hold a round-boundary model they haven't recorded yet: it is
         // what their next "local training" would snapshot, and what a newcomer
         // syncing now receives.
-        const boundaryAfterLastRound = [discoUser1, discoUser2].map(
-          (disco) =>
-            new WeightsContainer(
-              disco.trainer.model.weights.weights.map((w) => w.clone()),
-            ),
+        const boundaryAfterLastRound = await Promise.all(
+          [discoUser1, discoUser2].map((disco) =>
+            disco.trainer.model.getWeights(),
+          ),
         );
 
         const waitForModelSynced = Promise.race([
           new Promise<WeightsContainer>((resolve) => {
             discoUser3.on("modelSynced", (weights) => {
-              // the event only lends the weights
-              if (weights !== undefined) resolve(weights.clone());
+              if (weights !== undefined) resolve(weights);
             });
           }),
           new Promise<never>((_, reject) =>
@@ -129,13 +126,7 @@ describe("end-to-end decentralized session", () => {
           generatorUser2.next(),
         ]);
         expect(user3Round.done).to.be.false;
-
-        boundaryAfterLastRound.forEach((model) => model.dispose());
-        syncedWeights.dispose();
       } finally {
-        // release the recorded models, they are not part of what we measure
-        modelsUser1.dispose();
-        modelsUser2.dispose();
         // Close clients if not already done
         await discoUser1.close().catch(() => {});
         await discoUser2.close().catch(() => {});
@@ -175,14 +166,11 @@ describe("end-to-end decentralized session", () => {
 
         await Promise.all([generatorUser1.next(), generatorUser2.next()]);
 
-        shapesBeforeReset = weightTensorShapes(
-          discoUser1.trainer.model.weights,
-        );
-        modelTensorCountBeforeReset = modelTensorCount(
-          discoUser1.trainer.model.weights,
-        );
+        const weightsBeforeReset = await discoUser1.trainer.model.getWeights();
+        shapesBeforeReset = weightTensorShapes(weightsBeforeReset);
+        modelTensorCountBeforeReset = modelTensorCount(weightsBeforeReset);
 
-        await expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
+        expectPeersToAgreeOnModel(modelsUser1, modelsUser2);
       } finally {
         await discoUser1.close().catch(() => {});
         await discoUser2.close().catch(() => {});
@@ -211,12 +199,9 @@ describe("end-to-end decentralized session", () => {
 
         await Promise.all([generatorUser3.next(), generatorUser4.next()]);
 
-        const shapesAfterReset = weightTensorShapes(
-          discoUser3.trainer.model.weights,
-        );
-        const modelTensorCountAfterReset = modelTensorCount(
-          discoUser3.trainer.model.weights,
-        );
+        const weightsAfterReset = await discoUser3.trainer.model.getWeights();
+        const shapesAfterReset = weightTensorShapes(weightsAfterReset);
+        const modelTensorCountAfterReset = modelTensorCount(weightsAfterReset);
 
         expect(shapesAfterReset).to.deep.equal(shapesBeforeReset);
         expect(modelTensorCountAfterReset).to.equal(
@@ -226,7 +211,7 @@ describe("end-to-end decentralized session", () => {
         expect(user3ModelSynced).to.equal(false);
         expect(user4ModelSynced).to.equal(false);
 
-        await expectPeersToAgreeOnModel(modelsUser3, modelsUser4);
+        expectPeersToAgreeOnModel(modelsUser3, modelsUser4);
       } finally {
         await discoUser3.close().catch(() => {});
         await discoUser4.close().catch(() => {});

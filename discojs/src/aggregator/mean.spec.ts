@@ -1,13 +1,10 @@
-import * as tf from "@tensorflow/tfjs";
 import { Set } from "immutable";
 import { describe, expect, it } from "vitest";
 import { WeightsContainer } from "#weights/index";
 import { MeanAggregator } from "#aggregator/mean";
 
-async function WSIntoArrays(ws: WeightsContainer): Promise<number[][]> {
-  return (await Promise.all(ws.weights.map(async (w) => await w.data()))).map(
-    (arr) => [...arr],
-  );
+function WSIntoArrays(ws: WeightsContainer): number[][] {
+  return ws.weights.map(({ data }) => Array.from(data));
 }
 
 describe("mean aggregator", () => {
@@ -20,8 +17,8 @@ describe("mean aggregator", () => {
     expect(aggregator.isValidContribution("client 1", 0)).to.be.true;
     const client1Round0Promise = aggregator.getPromiseForAggregation();
     aggregator.add("client 1", WeightsContainer.of([1]), 0);
-    expect(await WeightsContainer.of([1]).equals(await client1Round0Promise)).to
-      .be.true;
+    expect(WeightsContainer.of([1]).equals(await client1Round0Promise)).to.be
+      .true;
     expect(aggregator.round).to.equal(1);
 
     // round 1
@@ -30,8 +27,8 @@ describe("mean aggregator", () => {
     aggregator.add("client 1", WeightsContainer.of([1]), 1);
     const client2Round0Promise = aggregator.getPromiseForAggregation();
     aggregator.add("client 2", WeightsContainer.of([2]), 0);
-    expect(await WeightsContainer.of([1.5]).equals(await client2Round0Promise))
-      .to.be.true;
+    expect(WeightsContainer.of([1.5]).equals(await client2Round0Promise)).to.be
+      .true;
     expect(aggregator.round).to.equal(2);
 
     // round 2
@@ -42,8 +39,8 @@ describe("mean aggregator", () => {
     aggregator.add("client 2", WeightsContainer.of([1]), 2);
     const client3Round2Promise = aggregator.getPromiseForAggregation();
     aggregator.add("client 3", WeightsContainer.of([4]), 1);
-    expect(await WeightsContainer.of([2]).equals(await client3Round2Promise)).to
-      .be.true;
+    expect(WeightsContainer.of([2]).equals(await client3Round2Promise)).to.be
+      .true;
     expect(aggregator.round).to.equal(3);
   });
 
@@ -61,32 +58,9 @@ describe("mean aggregator", () => {
     aggregator.add(id1, WeightsContainer.of([0], [1]), 0);
     const result2 = aggregator.getPromiseForAggregation();
     aggregator.add(id2, WeightsContainer.of([2], [3]), 0);
-    expect(await (await result1).equals(await result2)).to.be.true;
+    expect((await result1).equals(await result2)).to.be.true;
 
-    expect(await WSIntoArrays(await results)).to.deep.equal([[1], [2]]);
-  });
-
-  it("aggregation leaves no dangling tensors", async () => {
-    const baseline = tf.memory().numTensors;
-
-    const aggregator = new MeanAggregator(0, 2, "absolute");
-    const [id1, id2] = ["client 1", "client 2"];
-    aggregator.setNodes(Set.of(id1, id2));
-
-    const contribution1 = WeightsContainer.of([0], [1]);
-    const contribution2 = WeightsContainer.of([2], [3]);
-
-    const result = aggregator.getPromiseForAggregation();
-    aggregator.add(id1, contribution1, 0);
-    aggregator.add(id2, contribution2, 0);
-    expect(await WSIntoArrays(await result)).to.deep.equal([[1], [2]]);
-
-    // the aggregator clones contributions on add and disposes the clones when
-    // aggregating; only the caller-owned inputs and the result should remain
-    contribution1.dispose();
-    contribution2.dispose();
-    (await result).dispose();
-    expect(tf.memory().numTensors).to.equal(baseline);
+    expect(WSIntoArrays(await results)).to.deep.equal([[1], [2]]);
   });
 
   it("waits for 100% of the contributions by default", async () => {
@@ -103,7 +77,7 @@ describe("mean aggregator", () => {
     aggregator.registerNode(id2);
     const result2 = aggregator.getPromiseForAggregation();
     aggregator.add(id2, WeightsContainer.of([2], [3]), 0);
-    expect(await (await result1).equals(await result2)).to.be.true;
+    expect((await result1).equals(await result2)).to.be.true;
     expect(aggregator.round).equals(1); // round should be one now
   });
 
@@ -115,7 +89,7 @@ describe("mean aggregator", () => {
     // should aggregate with only one contribution
     const result = aggregator.getPromiseForAggregation();
     aggregator.add(id1, WeightsContainer.of([0], [1]), 0);
-    expect(await WSIntoArrays(await result)).to.deep.equal([[0], [1]]);
+    expect(WSIntoArrays(await result)).to.deep.equal([[0], [1]]);
   });
 
   it("can wait for an relative number of contributions", async () => {
@@ -126,7 +100,7 @@ describe("mean aggregator", () => {
     // should aggregate with only 50% of the contribution (1 contribution)
     const result = aggregator.getPromiseForAggregation();
     aggregator.add(id1, WeightsContainer.of([0], [1]), 0);
-    expect(await WSIntoArrays(await result)).to.deep.equal([[0], [1]]);
+    expect(WSIntoArrays(await result)).to.deep.equal([[0], [1]]);
   });
 
   it("doesn't aggregate when not enough participants", async () => {
@@ -143,7 +117,7 @@ describe("mean aggregator", () => {
     aggregator.registerNode(id2);
     const result2 = aggregator.getPromiseForAggregation();
     aggregator.add(id2, WeightsContainer.of([2], [3]), 0);
-    expect(await (await result1).equals(await result2)).to.be.true;
+    expect((await result1).equals(await result2)).to.be.true;
     expect(aggregator.round).equals(1);
   });
 });

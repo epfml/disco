@@ -1,12 +1,11 @@
 import { Set } from "immutable";
 import { describe, expect, it } from "vitest";
-import * as tf from "@tensorflow/tfjs";
 
 import { WeightsContainer } from "#weights/index";
 import { PercentileClippingAggregator } from "#aggregator/percentile_clipping";
 
-async function WSIntoArrays(ws: WeightsContainer): Promise<number[][]> {
-  return Promise.all(ws.weights.map(async (t) => Array.from(await t.data())));
+function WSIntoArrays(ws: WeightsContainer): number[][] {
+  return ws.weights.map(({ data }) => Array.from(data));
 }
 
 describe("PercentileClippingAggregator", () => {
@@ -32,7 +31,7 @@ describe("PercentileClippingAggregator", () => {
     agg.add("c", WeightsContainer.of([3]), 0);
 
     const out = await p;
-    const arr = await WSIntoArrays(out);
+    const arr = WSIntoArrays(out);
 
     expect(arr[0][0]).to.be.closeTo(2, 1e-6);
   });
@@ -48,7 +47,7 @@ describe("PercentileClippingAggregator", () => {
     agg.add("d", WeightsContainer.of([100]), 0);
 
     const out = await p;
-    const v = (await out.weights[0].data())[0];
+    const v = out.weights[0].data[0];
 
     const mean = (1 + 1 + 1 + 100) / 4;
 
@@ -65,7 +64,7 @@ describe("PercentileClippingAggregator", () => {
     );
 
     const out = await p;
-    const v = (await out.weights[0].data())[0];
+    const v = out.weights[0].data[0];
 
     expect(v).to.be.closeTo(5, 1e-6);
   });
@@ -80,7 +79,7 @@ describe("PercentileClippingAggregator", () => {
       agg.setNodes(Set(ids));
       const p = agg.getPromiseForAggregation();
       ids.forEach((id, i) => agg.add(id, WeightsContainer.of([values[i]]), 0));
-      return (await (await p).weights[0].data())[0];
+      return (await p).weights[0].data[0];
     };
 
     const out1 = await run(ids1);
@@ -107,8 +106,8 @@ describe("PercentileClippingAggregator", () => {
       aggHigh.add(n, WeightsContainer.of([inputs[i]]), 0);
     });
 
-    const vLow = (await (await pLow).weights[0].data())[0];
-    const vHigh = (await (await pHigh).weights[0].data())[0];
+    const vLow = (await pLow).weights[0].data[0];
+    const vHigh = (await pHigh).weights[0].data[0];
 
     expect(Math.abs(vLow - 1)).to.be.lessThan(Math.abs(vHigh - 1));
   });
@@ -122,7 +121,7 @@ describe("PercentileClippingAggregator", () => {
     agg.add("b", WeightsContainer.of([0]), 0);
 
     const out = await p;
-    const v = (await out.weights[0].data())[0];
+    const v = out.weights[0].data[0];
 
     expect(Number.isFinite(v)).to.be.true;
   });
@@ -133,12 +132,12 @@ describe("PercentileClippingAggregator", () => {
 
     const p0 = agg.getPromiseForAggregation();
     agg.add("a", WeightsContainer.of([10]), 0);
-    const v0 = (await (await p0).weights[0].data())[0];
+    const v0 = (await p0).weights[0].data[0];
     expect(v0).to.equal(10);
 
     const p2 = agg.getPromiseForAggregation();
     agg.add("a", WeightsContainer.of([20]), 2);
-    const v2 = (await (await p2).weights[0].data())[0];
+    const v2 = (await p2).weights[0].data[0];
     expect(v2).to.equal(20);
   });
 
@@ -153,7 +152,7 @@ describe("PercentileClippingAggregator", () => {
     agg.add("d", WeightsContainer.of([100]), 0);
 
     const out = await p;
-    const v = (await out.weights[0].data())[0];
+    const v = out.weights[0].data[0];
 
     // We don't assert correctness — only that it doesn't explode
     expect(Number.isFinite(v)).to.be.true;
@@ -166,50 +165,25 @@ describe("PercentileClippingAggregator", () => {
       const p = agg.getPromiseForAggregation();
       agg.add("a", WeightsContainer.of([1]), 0);
       agg.add("b", WeightsContainer.of([1]), 0);
-      return (await (await p).weights[0].data())[0];
+      return (await p).weights[0].data[0];
     };
 
     expect(await run()).to.be.closeTo(await run(), 1e-6);
   });
 
-  it("keeps working after the caller disposes the previous aggregate", async () => {
+  it("aggregates the next round from the previous aggregate", async () => {
     const agg = new PercentileClippingAggregator(0, 2, "absolute", 0.5);
     agg.setNodes(Set(["a", "b"]));
 
     const p1 = agg.getPromiseForAggregation();
     agg.add("a", WeightsContainer.of([1]), 0);
     agg.add("b", WeightsContainer.of([1]), 0);
-    // the caller owns the aggregate, disposing it must not break the next round
-    (await p1).dispose();
+    await p1;
 
     const p2 = agg.getPromiseForAggregation();
     agg.add("a", WeightsContainer.of([2]), 1);
     agg.add("b", WeightsContainer.of([2]), 1);
     const out = await p2;
-    expect((await WSIntoArrays(out))[0][0]).to.be.closeTo(2, 1e-6);
-    out.dispose();
-    agg.dispose();
-  });
-
-  it("aggregation leaves no dangling tensors", async () => {
-    const baseline = tf.memory().numTensors;
-
-    const agg = new PercentileClippingAggregator(0, 3, "absolute", 0.5);
-    const ids = ["a", "b", "c"];
-    agg.setNodes(Set(ids));
-
-    for (let round = 0; round < 3; round++) {
-      const contributions = ids.map((_, i) =>
-        WeightsContainer.of([i, round], [100 * i]),
-      );
-      const p = agg.getPromiseForAggregation();
-      ids.forEach((id, i) => agg.add(id, contributions[i], round));
-      (await p).dispose();
-      contributions.forEach((c) => c.dispose());
-    }
-
-    // the aggregator only keeps the previous aggregate
-    agg.dispose();
-    expect(tf.memory().numTensors).to.equal(baseline);
+    expect(WSIntoArrays(out)[0][0]).to.be.closeTo(2, 1e-6);
   });
 });
