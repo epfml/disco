@@ -9,8 +9,10 @@ import { normalize, removeAlpha, resize } from "#processing/image";
 import {
   indexInList,
   extractValue,
-  convertToNumber,
-  encodeTabularRow,
+  getCategories,
+  preprocessRow,
+  deleteRowColumnNames,
+  shouldBeDeletedRow,
 } from "#processing/tabular";
 
 export function preprocess<D extends DataType, N extends Network>(
@@ -32,17 +34,31 @@ export function preprocess<D extends DataType, N extends Network>(
     case "tabular": {
       // cast as typescript doesn't reduce generic type
       const d = dataset as Dataset<DataFormat.Raw["tabular"]>;
-      const { inputColumns, outputColumn, categoricalColumns } =
-        task.trainingInformation;
-      const stats = metadata?.tabularStandardization;
+      const { columnsInfo, outputColumnName } = task.trainingInformation;
+      const stats = metadata?.columnStats;
 
-      return d.map((row) => {
-        const inputs = List(
-          encodeTabularRow(row, inputColumns, categoricalColumns, stats),
-        );
+      // find output column info and get labels
+      const outputColumnInfo = columnsInfo.find(
+        (columnInfo) => columnInfo.name === outputColumnName,
+      );
+      if (outputColumnInfo === undefined)
+        throw new Error(`output column "${outputColumnName}" not found`);
+      const labels = getCategories(outputColumnInfo);
 
-        return [inputs, convertToNumber(extractValue(row, outputColumn))];
-      }) as Dataset<DataFormat.ModelEncoded[D]>;
+      // apply "delete-row" missing handling method to rows if selected by task creator
+      const columnsWithDeleteRowMethod = deleteRowColumnNames(columnsInfo);
+      const rows =
+        columnsWithDeleteRowMethod.length > 0
+          ? d.filter(
+              (row) => !shouldBeDeletedRow(row, columnsWithDeleteRowMethod),
+            )
+          : d;
+      
+      // preprocess rows and return
+      return rows.map((row) => [
+        List(preprocessRow(row, columnsInfo, outputColumnName, stats)),
+        indexInList(extractValue(row, outputColumnName), labels),
+      ]) as Dataset<DataFormat.ModelEncoded[D]>;
     }
     case "text": {
       // cast as typescript doesn't reduce generic type
@@ -80,11 +96,21 @@ export function preprocessWithoutLabel<D extends DataType>(
     case "tabular": {
       // cast as typescript doesn't reduce generic type
       const d = dataset as Dataset<DataFormat.Raw["tabular"]>;
-      const { inputColumns, categoricalColumns } = task.trainingInformation;
-      const stats = metadata?.tabularStandardization;
+      const { columnsInfo, outputColumnName } = task.trainingInformation;
+      const stats = metadata?.columnStats;
 
-      return d.map((row) =>
-        List(encodeTabularRow(row, inputColumns, categoricalColumns, stats)),
+      // apply "delete-row" missing handling method to rows if selected by task creator
+      const columnsWithDeleteRowMethod = deleteRowColumnNames(columnsInfo);
+      const rows =
+        columnsWithDeleteRowMethod.length > 0
+          ? d.filter(
+              (row) => !shouldBeDeletedRow(row, columnsWithDeleteRowMethod),
+            )
+          : d;
+      
+      // preprocess rows and return
+      return rows.map((row) =>
+        List(preprocessRow(row, columnsInfo, outputColumnName, stats)),
       );
     }
     case "text": {

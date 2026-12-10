@@ -82,6 +82,7 @@ export type {
   TaskProvider,
   AggregationConfig,
   AggregationStrategy,
+  ColumnInfo,
 } from "./task/index.js";
 
 export type { DataType, Network, DataFormat } from "./types/index.js";
