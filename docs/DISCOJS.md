@@ -42,15 +42,37 @@ Once you understand how these classes work you will have a good grasp of DISCO. 
 
 ## Trainer
 
-The `Trainer` class is instantiated by client nodes and contains all the code relevant for local training. Its main method is `train`, which trains a model (`model.train`) on a given dataset.
+The `Trainer` class is instantiated by client nodes and orchestrates local training across collaborative rounds. Its main method is `train`, which yields nested async generators for rounds, epochs, and batches while driving `model.train` on a local dataset.
 
-A round is measured in epochs, so if we say, "share weights every round" and the `roundDuration` is 5, it means that weights are shared every 5 epochs.
+Rounds run either by epochs (`roundDuration` epochs per round) or by fixed batch budgets (`roundIterations` batches per round) through a unified `#executeRound` lifecycle:
 
-The trainer does not handle any communication with the server or other clients, it only trains the model and calls the client's `onRoundBeginCommunication` and `onRoundEndCommunication` methods respectively at the beginning and the end of each round.
+1. Wait for peer/server readiness via `client.onRoundBeginCommunication`.
+2. Run local `TrainingHook.onRoundBegin` callbacks and lock the lazy round-start snapshot (priming it first if communication transforms are active).
+3. Run optional pre-aggregation validation (`validationMode` `"before"` or `"both"`).
+4. Execute local epochs/batches via `model.train`, forwarding local hooks and per-batch `HookContext` into the autograd step.
+5. Transform outgoing weights (`CommunicationTransform.onBeforeCommunication`), exchange updates with `client.onRoundEndCommunication`, transform incoming aggregated weights (`CommunicationTransform.onAfterAggregation`), assign `model.weights`, and call `client.finishRound` with the unmodified network weights.
+6. Run optional post-aggregation validation (`validationMode` `"after"` or `"both"`), invoke `TrainingHook.onRoundEnd`, and dispose round snapshots in `finally`.
 
-The `stopTraining` method ends the training process. It does not interrupt the current round in progress but no further round begins.
+The `stopTraining` method (and breaking out of `train()` / `Disco.trainByBatch()` or calling `Disco.close()`) terminates any active epoch and round generators and disposes the active round context so round-start snapshots are released without leaking tensors.
 
-If enabled, a differential privacy mechanism is applied to the model's weights before sending them to the server or peers. More details can be found in the [privacy guide](./PRIVACY.md).
+### Collaborative training pipeline (hooks and transforms)
+
+Collaborative training behavior is organized around three orthogonal axes:
+
+1. **Aggregation (`aggregation`)**: combines model updates across participants ([Aggregators](#aggregators)).
+2. **Local training (`training`, [`TrainingHook`](../discojs/src/models/model.ts))**: customizes client-side optimization via `onRoundBegin`, `onEpochBegin` / `onEpochEnd`, `onBatchBegin` / `onBatchEnd`, `computeLoss`, and `onRoundEnd`. Inside TF.js models, both `TFJS` and `GPT` share `runTFJSStep` so loss hooks compose identically across modalities. `FedProxHook` (`training.strategy: { name: "fedprox", params: { mu } }`) adds the proximal penalty $\frac{\mu}{2}\|w - w^{(t)}\|^2$ over trainable parameters via `computeLoss`.
+3. **Communication transforms (`precommunication`, [`CommunicationTransform`](../discojs/src/training/hooks.ts))**: transforms weights right before sending (`onBeforeCommunication`) and right after receiving aggregated weights (`onAfterAggregation`). `DifferentialPrivacyTransform` (`precommunication.privacy`) implements local differential privacy; see the [privacy guide](./PRIVACY.md).
+
+`createTrainingPipeline(task)` resolves task-configured hooks and transforms from `Task.trainingInformation`. Callers constructing `Disco` or `Trainer` programmatically can also pass custom `{ trainingHooks, communicationTransforms }`; task-derived communication transforms always run last so earlier transforms cannot invalidate differential privacy sensitivity or noise bounds.
+
+#### `HookContext` snapshots and tensor ownership
+
+`HookContext` gives hooks and transforms access to `model`, round/epoch/batch counters, and lazy memoized round-start weight snapshots:
+
+- `ctx.roundStartWeights()` clones `model.weights` at most once per round and is disposed by `Trainer` in `finally`.
+- `ctx.roundStartTrainableWeights()` returns a zero-copy `WeightsContainer` view filtered by `model.trainableMask` (excluding non-trainable parameters such as `BatchNormalization` running statistics or frozen layers) so local training and pre-communication transforms share one snapshot without duplicating memory.
+- Hooks and transforms **borrow** `roundStartWeights()`, `roundStartTrainableWeights()`, and input `weights` / `aggregatedWeights` containers and must never mutate or dispose them. `CommunicationTransform` methods must either return their input unchanged or allocate fresh tensors; `Trainer` disposes intermediate containers in `try`/`finally`.
+- `ctx.totalClientRounds` equals `Math.trunc(epochs / roundDuration)` in epoch mode; in fixed-iteration mode (`roundIterations`), `Trainer` avoids scanning `dataset.size()` (passing `Number.MAX_SAFE_INTEGER`) unless at least one hook or transform sets `needsTotalClientRounds: true` (such as `DifferentialPrivacyTransform`).
 
 ## Client
 

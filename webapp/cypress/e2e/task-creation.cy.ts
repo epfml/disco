@@ -264,6 +264,178 @@ for (const config of [
   });
 }
 
+it("submits with FedProx local training strategy and custom mu composed with byzantine aggregation", () => {
+  visitAndFillTabularTaskBasics(
+    "fedprox-byzantine-task",
+    "FedProx Byzantine title",
+  );
+
+  cy.get("select[name='trainingInformation.scheme']").select("federated");
+  cy.get("select[name='trainingInformation.aggregation.strategy']").select(
+    "byzantine",
+  );
+  cy.get(
+    "input[name='trainingInformation.aggregation.params.clippingRadius']",
+  ).type("2.5");
+  cy.get(
+    "input[name='trainingInformation.aggregation.params.maxIterations']",
+  ).type("3");
+  cy.get("input[name='trainingInformation.aggregation.params.beta']").type(
+    "0.8",
+  );
+  cy.get("select[name='trainingInformation.training.strategy.name']").select(
+    "fedprox",
+  );
+  cy.get("input[name='trainingInformation.training.strategy.params.mu']").type(
+    "0.05",
+  );
+
+  fillRemainingTabularFieldsAndSubmit();
+
+  cy.wait("@posted")
+    .its("request.body.task")
+    .then(deserializeTaskFromJSON)
+    .should("deep.equal", {
+      id: "fedprox-byzantine-task",
+      dataType: "tabular",
+      displayInformation: {
+        title: "FedProx Byzantine title",
+        summary: {
+          preview: "preview",
+          overview: "overview",
+        },
+        dataExample: [{ name: "name", data: "data" }],
+      },
+      trainingInformation: {
+        scheme: "federated",
+        aggregation: {
+          strategy: "byzantine",
+          params: { clippingRadius: 2.5, maxIterations: 3, beta: 0.8 },
+        },
+        training: {
+          strategy: {
+            name: "fedprox",
+            params: { mu: 0.05 },
+          },
+        },
+        epochs: 10,
+        batchSize: 5,
+        roundDuration: 2,
+        validationSplit: 0,
+        minNbOfParticipants: 2,
+        inputColumns: ["input"],
+        categoricalColumns: {},
+        outputColumn: "output",
+        tensorBackend: "tfjs",
+      },
+    } satisfies Task<"tabular", "federated">);
+});
+
+it("falls back to default mu when FedProx is selected with empty mu", () => {
+  visitAndFillTabularTaskBasics(
+    "fedprox-default-task",
+    "FedProx default title",
+  );
+
+  cy.get("select[name='trainingInformation.scheme']").select("federated");
+  cy.get("select[name='trainingInformation.training.strategy.name']").select(
+    "fedprox",
+  );
+  cy.get(
+    "input[name='trainingInformation.training.strategy.params.mu']",
+  ).should("have.value", "");
+
+  fillRemainingTabularFieldsAndSubmit();
+
+  cy.wait("@posted")
+    .its("request.body.task")
+    .then(deserializeTaskFromJSON)
+    .should("deep.equal", {
+      id: "fedprox-default-task",
+      dataType: "tabular",
+      displayInformation: {
+        title: "FedProx default title",
+        summary: {
+          preview: "preview",
+          overview: "overview",
+        },
+        dataExample: [{ name: "name", data: "data" }],
+      },
+      trainingInformation: {
+        scheme: "federated",
+        aggregation: { strategy: "mean" },
+        training: {
+          strategy: {
+            name: "fedprox",
+            params: { mu: 0.01 },
+          },
+        },
+        epochs: 10,
+        batchSize: 5,
+        roundDuration: 2,
+        validationSplit: 0,
+        minNbOfParticipants: 2,
+        inputColumns: ["input"],
+        categoricalColumns: {},
+        outputColumn: "output",
+        tensorBackend: "tfjs",
+      },
+    } satisfies Task<"tabular", "federated">);
+});
+
+it("does not submit training config when switching from fedprox back to standard", () => {
+  visitAndFillTabularTaskBasics("fedprox-reset-task", "FedProx reset title");
+
+  cy.get("select[name='trainingInformation.scheme']").select("federated");
+  cy.get("select[name='trainingInformation.training.strategy.name']").select(
+    "fedprox",
+  );
+  cy.get("input[name='trainingInformation.training.strategy.params.mu']").type(
+    "0.05",
+  );
+  cy.get("select[name='trainingInformation.training.strategy.name']").select(
+    "standard",
+  );
+  cy.get(
+    "input[name='trainingInformation.training.strategy.params.mu']",
+  ).should("not.exist");
+
+  fillRemainingTabularFieldsAndSubmit();
+
+  cy.wait("@posted")
+    .its("request.body.task.trainingInformation")
+    .should("not.have.property", "training");
+
+  cy.get("@posted")
+    .its("request.body.task")
+    .then(deserializeTaskFromJSON)
+    .should("deep.equal", {
+      id: "fedprox-reset-task",
+      dataType: "tabular",
+      displayInformation: {
+        title: "FedProx reset title",
+        summary: {
+          preview: "preview",
+          overview: "overview",
+        },
+        dataExample: [{ name: "name", data: "data" }],
+      },
+      trainingInformation: {
+        scheme: "federated",
+        aggregation: { strategy: "mean" },
+        epochs: 10,
+        batchSize: 5,
+        roundDuration: 2,
+        validationSplit: 0,
+        minNbOfParticipants: 2,
+        inputColumns: ["input"],
+        categoricalColumns: {},
+        outputColumn: "output",
+        tensorBackend: "tfjs",
+      },
+    } satisfies Task<"tabular", "federated">);
+});
+
 function visitAndFillTabularTaskBasics(id: string, title: string): void {
   cy.intercept(
     { hostname: "server", pathname: "tasks", method: "POST" },

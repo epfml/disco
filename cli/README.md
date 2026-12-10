@@ -57,6 +57,10 @@ Non-mandatory fields will automatically use values from the task specification.
 - `validationFrequency`: how often to validate. Validate the first aggregation round and every N rounds after it; defaults to every round, 0 disables validation metrics
 - `validationMode`: when to run the validation: `before` model aggregation (default), `after`, or `both`
 - `learningRate`: override the optimizer learning rate
+- `trainingStrategy`: local training strategy (`standard`, `fedprox`, default `standard`)
+- `trainingParams`: (optional) local training strategy hyperparameters as comma-separated `key=value` pairs (e.g. `mu=0.05`):
+  - `standard`: takes no parameters
+  - `fedprox`: `mu` (number > 0, default `0.01`)
 
 ### Goldfish loss parameters (GPT text tasks only)
 

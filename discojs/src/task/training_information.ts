@@ -80,15 +80,45 @@ const goldfishLossConfigSchema = z.strictObject({
   padTokenId: z.number().int().optional(),
 });
 
+const standardTrainingStrategySchema = z.strictObject({
+  name: z.literal("standard"),
+  params: emptyParametersSchema,
+});
+
+const fedproxTrainingStrategySchema = z.strictObject({
+  name: z.literal("fedprox"),
+  params: z
+    .strictObject({
+      // Proximal penalty coefficient mu in (mu / 2) * ||w - w^(t)||^2
+      mu: z.number().positive().default(0.01),
+    })
+    .default({ mu: 0.01 }),
+});
+
+/** Validated Axis 2 local training strategy configuration. */
+export const trainingStrategySchema = z.discriminatedUnion("name", [
+  standardTrainingStrategySchema,
+  fedproxTrainingStrategySchema,
+]);
+
+export type TrainingStrategyConfig = z.infer<typeof trainingStrategySchema>;
+export type TrainingStrategyName = TrainingStrategyConfig["name"];
+
+export const TRAINING_STRATEGIES = ["standard", "fedprox"] as const;
+
 const trainingConfigSchema = z
   .strictObject({
+    // Local training strategy (defaults to standard ERM when omitted)
+    strategy: trainingStrategySchema.optional(),
     // Optional optimizer learning-rate override applied in place without resetting optimizer state
     learningRate: z.number().positive().optional(),
     // Goldfish loss drops a deterministic subset of shifted target-token losses while keeping full inputs
     goldfishLoss: goldfishLossConfigSchema.optional(),
   })
   .transform((o) =>
-    o.learningRate === undefined && o.goldfishLoss === undefined
+    o.strategy === undefined &&
+    o.learningRate === undefined &&
+    o.goldfishLoss === undefined
       ? undefined
       : o,
   );
