@@ -10,7 +10,6 @@ import type {
 } from "@epfml/discojs";
 import {
   defaultTasks,
-  GPT,
   aggregationConfigSchema,
   AGGREGATION_STRATEGIES_BY_SCHEME,
 } from "@epfml/discojs";
@@ -208,7 +207,7 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
     roundIterations: {
       type: Number,
       description:
-        "For GPT text tasks, aggregate every N training batches without rewinding the dataset. Takes precedence over roundIterations",
+        "Aggregate every N training batches without rewinding the dataset. Takes precedence over roundDuration",
       optional: true,
     },
     batchSize: {
@@ -280,7 +279,7 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
     },
     learningRate: {
       type: Number,
-      description: "Override learning rate for GPT text tasks",
+      description: "Override optimizer learning rate",
       optional: true,
     },
     saveLogs: {
@@ -435,29 +434,28 @@ export const args: BenchmarkArguments = {
         if (!Number.isInteger(unsafeArgs.goldfishH) || unsafeArgs.goldfishH < 1)
           throw new Error("goldfishH must be a positive integer");
 
-        task.trainingInformation.goldfishLoss = {
-          enabled: true,
-          k: unsafeArgs.goldfishK,
-          h: unsafeArgs.goldfishH,
-          padTokenId: unsafeArgs.goldfishPadTokenId,
+        task.trainingInformation.training = {
+          ...task.trainingInformation.training,
+          goldfishLoss: {
+            enabled: true,
+            k: unsafeArgs.goldfishK,
+            h: unsafeArgs.goldfishH,
+            padTokenId: unsafeArgs.goldfishPadTokenId,
+          },
         };
       }
 
       if (unsafeArgs.learningRate !== undefined) {
-        if (
-          task.dataType !== "text" ||
-          task.trainingInformation.tensorBackend !== "gpt"
-        )
-          throw new Error(
-            "learningRate override is only supported for GPT text tasks",
-          );
         if (
           !Number.isFinite(unsafeArgs.learningRate) ||
           unsafeArgs.learningRate <= 0
         )
           throw new Error("learningRate must be a positive finite number");
 
-        task.trainingInformation.learningRate = unsafeArgs.learningRate;
+        task.trainingInformation.training = {
+          ...task.trainingInformation.training,
+          learningRate: unsafeArgs.learningRate,
+        };
       }
 
       assertSupportedAggregator(
@@ -504,10 +502,6 @@ export const args: BenchmarkArguments = {
 
         try {
           if (unsafeArgs.learningRate !== undefined) {
-            if (!(model instanceof GPT))
-              throw new Error(
-                "learningRate override is only supported for GPT models",
-              );
             if (
               !Number.isFinite(unsafeArgs.learningRate) ||
               unsafeArgs.learningRate <= 0
@@ -516,7 +510,7 @@ export const args: BenchmarkArguments = {
 
             model.setLearningRate(unsafeArgs.learningRate);
             console.log(
-              `Overriding GPT learning rate to ${unsafeArgs.learningRate}`,
+              `Overriding learning rate to ${unsafeArgs.learningRate}`,
             );
           }
         } catch (e) {

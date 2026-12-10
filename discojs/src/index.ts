@@ -64,6 +64,7 @@ export {
 export type {
   ValidationMetrics,
   ModelMetadata,
+  TrainOptions,
   GPTConfig,
   HellaSwagExample,
   GoldfishLossConfig,

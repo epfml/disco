@@ -1,4 +1,4 @@
-import { List, Map, Range } from "immutable";
+import { List, Map, Set } from "immutable";
 import * as tf from "@tensorflow/tfjs";
 
 import type { Dataset, Batched } from "#dataset/index";
@@ -6,11 +6,24 @@ import type { DataFormat, DataType } from "#types/index";
 import { WeightsContainer } from "#weights/index";
 
 import type { BatchLogs } from "#models/logs";
-import { Model } from "#models/model";
-import type { ModelMetadata } from "#models/model";
 import { EpochLogs } from "#models/logs";
+import type {
+  HookContext,
+  ModelMetadata,
+  TrainOptions,
+  TrainingHook,
+} from "#models/model";
+import { Model } from "#models/model";
+import {
+  resolveCompiledAccuracy,
+  resolveCompiledLoss,
+  runTFJSStep,
+  setOptimizerLearningRate,
+  withBatchContext,
+} from "#models/tfjs_step";
 
 type Serialized<D extends DataType> = [D, tf.io.ModelArtifacts, ModelMetadata?];
+type LossFn = (yTrue: tf.Tensor, yPred: tf.Tensor) => tf.Tensor;
 
 /** TensorFlow JavaScript model with standard training */
 export class TFJS<D extends "image" | "tabular"> extends Model<D> {
@@ -38,23 +51,80 @@ export class TFJS<D extends "image" | "tabular"> extends Model<D> {
     this.model.setWeights(ws.weights);
   }
 
+  override get trainableMask(): readonly boolean[] {
+    const trainable = Set(this.model.trainableWeights);
+    return this.model.weights.map((w) => trainable.has(w));
+  }
+
+  override setLearningRate(lr: number): void {
+    if (this.model.optimizer === undefined)
+      throw new Error("TFJS model optimizer is not compiled");
+    setOptimizerLearningRate(this.model.optimizer, lr);
+  }
+
   override async *train(
     trainingDataset: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
     validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
+    options?: TrainOptions<D>,
   ): AsyncGenerator<BatchLogs, EpochLogs> {
+    const computeDataLoss = resolveCompiledLoss(this.model);
+    const computeAccuracy = resolveCompiledAccuracy(this.model);
+    const maxBatches = options?.maxBatches;
+    const hooks = options?.hooks ?? [];
+    const baseCtx = options?.hookContext;
+    if (hooks.length > 0 && baseCtx === undefined)
+      throw new Error(
+        "hookContext is required when training hooks are provided",
+      );
+
     let batchesLogs = List<BatchLogs>();
     let epochTime = performance.now();
-    for await (const [batch, batchNumber] of trainingDataset.zip(
-      Range(0, Number.POSITIVE_INFINITY),
-    )) {
-      const batchLogs = {
-        batch: batchNumber,
-        ...(await this.#runBatch(batch)),
-      };
+    const iter = trainingDataset[Symbol.asyncIterator]();
+
+    for (
+      let batchIndex = 0;
+      maxBatches === undefined || batchIndex < maxBatches;
+      batchIndex++
+    ) {
+      const next = await iter.next();
+      if (next.done === true) break;
+
+      const batchCtx =
+        baseCtx !== undefined
+          ? withBatchContext(
+              baseCtx,
+              batchIndex,
+              baseCtx.batchCount + batchIndex,
+            )
+          : undefined;
+      if (batchCtx !== undefined) {
+        for (const hook of hooks) {
+          await hook.onBatchBegin?.(batchCtx);
+        }
+      }
+
+      const batchLogs = await this.#runBatch(
+        next.value,
+        computeDataLoss,
+        computeAccuracy,
+        hooks,
+        batchCtx,
+      );
+      if (baseCtx !== undefined) {
+        const afterBatchCtx = withBatchContext(
+          baseCtx,
+          batchIndex,
+          baseCtx.batchCount + batchIndex + 1,
+        );
+        for (const hook of hooks) {
+          await hook.onBatchEnd?.(batchLogs, afterBatchCtx);
+        }
+      }
 
       yield batchLogs;
       batchesLogs = batchesLogs.push(batchLogs);
     }
+
     epochTime = performance.now() - epochTime;
     const validation =
       validationDataset && (await this.evaluate(validationDataset));
@@ -63,29 +133,37 @@ export class TFJS<D extends "image" | "tabular"> extends Model<D> {
 
   async #runBatch(
     batch: Batched<DataFormat.ModelEncoded[D]>,
-  ): Promise<Omit<BatchLogs, "batch">> {
+    computeDataLoss: LossFn,
+    computeAccuracy: LossFn | undefined,
+    hooks: readonly TrainingHook<D>[],
+    hookContext?: HookContext<D>,
+  ): Promise<BatchLogs> {
+    if (this.model.optimizer === undefined)
+      throw new Error("TFJS model must be compiled with an optimizer");
+
     const { xs, ys } = this.#batchToTF(batch);
 
     try {
-      const { history } = await this.model.fit(xs, ys, {
-        epochs: 1,
-        verbose: 0, // don't pollute
+      const { loss, accuracy } = await runTFJSStep({
+        tfModel: this.model,
+        optimizer: this.model.optimizer,
+        xs,
+        ys,
+        computeDataLoss,
+        computeAccuracy,
+        hooks,
+        hookContext,
       });
 
-      const { loss: losses, acc: accuracies } = history;
       if (
-        losses === undefined ||
-        accuracies === undefined ||
-        typeof losses[0] !== "number" ||
-        typeof accuracies[0] !== "number" ||
-        isNaN(losses[0]) ||
-        isNaN(accuracies[0])
+        Number.isNaN(loss) ||
+        (computeAccuracy !== undefined && Number.isNaN(accuracy))
       )
         throw new Error("training loss or accuracy is undefined or NaN");
 
       return {
-        accuracy: accuracies[0],
-        loss: losses[0],
+        accuracy,
+        loss,
         memoryUsage: tf.memory().numBytes / 1024 / 1024 / 1024,
       };
     } finally {

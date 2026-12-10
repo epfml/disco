@@ -73,6 +73,26 @@ export const AGGREGATION_STRATEGIES_BY_SCHEME = {
   readonly AggregationStrategy[]
 >;
 
+const goldfishLossConfigSchema = z.strictObject({
+  enabled: z.boolean(),
+  k: z.number().positive().int().default(4),
+  h: z.number().positive().int().default(13),
+  padTokenId: z.number().int().optional(),
+});
+
+const trainingConfigSchema = z
+  .strictObject({
+    // Optional optimizer learning-rate override applied in place without resetting optimizer state
+    learningRate: z.number().positive().optional(),
+    // Goldfish loss drops a deterministic subset of shifted target-token losses while keeping full inputs
+    goldfishLoss: goldfishLossConfigSchema.optional(),
+  })
+  .transform((o) =>
+    o.learningRate === undefined && o.goldfishLoss === undefined
+      ? undefined
+      : o,
+  );
+
 export namespace TrainingInformation {
   export const baseSchema = z.object({
     // number of epochs to run training for
@@ -80,7 +100,7 @@ export namespace TrainingInformation {
     // number of epochs between each weight sharing round.
     // e.g.if 3 then weights are shared every 3 epochs (in the distributed setting).
     roundDuration: z.number().positive().int(),
-    // for GPT text tasks, number of training batches between each weight sharing round.
+    // number of training batches between each weight sharing round.
     // roundDuration is ignored if roundIterations is set
     roundIterations: z.number().positive().int().optional(),
     // run validation every N aggregation rounds. If 0, validation metrics are skipped.
@@ -93,6 +113,8 @@ export namespace TrainingInformation {
     batchSize: z.number().positive().int(),
     // Tensor framework used by the model
     tensorBackend: z.enum(["gpt", "tfjs"]),
+    // Axis 2: local optimization options
+    training: trainingConfigSchema.optional(),
   });
 
   export const dataTypeToSchema = {
@@ -122,16 +144,18 @@ export namespace TrainingInformation {
       // the maximum length of a input string used as input to a GPT model. It is used during preprocessing to
       // truncate strings to a maximum length. The default value is tokenizer.model_max_length
       contextLength: z.number().positive().int(),
-      // Goldfish loss drops a deterministic subset of shifted target-token losses while keeping full inputs.
-      goldfishLoss: z
-        .object({
-          enabled: z.boolean(),
-          k: z.number().positive().int().default(4),
-          h: z.number().positive().int().default(13),
-          padTokenId: z.number().int().optional(),
+      learningRate: z
+        .never({
+          error:
+            "legacy 'learningRate' field was moved to 'training.learningRate'",
         })
         .optional(),
-      learningRate: z.number().positive().optional(),
+      goldfishLoss: z
+        .never({
+          error:
+            "legacy 'goldfishLoss' field was moved to 'training.goldfishLoss'",
+        })
+        .optional(),
     }),
   } satisfies Record<DataType, unknown>;
 

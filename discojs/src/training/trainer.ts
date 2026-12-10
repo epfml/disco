@@ -2,17 +2,19 @@ import createDebug from "debug";
 import { List, Range, Set } from "immutable";
 
 import type { Client } from "#client/index";
-import type { Batched, Dataset } from "#dataset/index";
+import type { Batched } from "#dataset/index";
+import { Dataset } from "#dataset/index";
 import type {
   BatchLogs,
   EpochLogs,
   Model,
+  TrainOptions,
   ValidationMetrics,
 } from "#models/index";
 import type { Task } from "#task/index";
 import type { DataFormat, DataType, Network } from "#types/index";
 import * as async_iterator from "#utils/async_iterator";
-import type { WeightsContainer } from "#weights/index";
+import { WeightsContainer } from "#weights/index";
 
 import type {
   CommunicationTransform,
@@ -21,7 +23,6 @@ import type {
   TrainingPipeline,
 } from "#training/hooks";
 import { createTrainingPipeline } from "#training/pipeline";
-import type { IterationTrainableTextModel } from "#training/types";
 
 const debug = createDebug("discojs:training:trainer");
 
@@ -38,6 +39,7 @@ class RoundHookContext<D extends DataType>
   #epoch?: number;
   #batchCount = 0;
   #roundStartWeights?: WeightsContainer;
+  #roundStartTrainableWeights?: WeightsContainer;
   #snapshotLocked = false;
 
   constructor(
@@ -83,8 +85,14 @@ class RoundHookContext<D extends DataType>
   }
 
   roundStartTrainableWeights(): WeightsContainer {
-    // Narrowed to a zero-copy trainable view once `Model.trainableMask` lands in PR 3.
-    return this.roundStartWeights();
+    if (this.#roundStartTrainableWeights === undefined) {
+      const start = this.roundStartWeights();
+      const mask = this.model.trainableMask;
+      this.#roundStartTrainableWeights = new WeightsContainer(
+        start.weights.filter((_, i) => mask[i]),
+      );
+    }
+    return this.#roundStartTrainableWeights;
   }
 
   [Symbol.dispose](): void {
@@ -92,6 +100,8 @@ class RoundHookContext<D extends DataType>
   }
 
   dispose(): void {
+    // Drop the zero-copy view before disposing the underlying cached clone once.
+    this.#roundStartTrainableWeights = undefined;
     this.#roundStartWeights?.dispose();
     this.#roundStartWeights = undefined;
   }
@@ -151,13 +161,6 @@ export class Trainer<D extends DataType, N extends Network> {
       ...(options?.communicationTransforms ?? []),
       ...pipeline.communicationTransforms,
     ];
-
-    if (
-      this.#roundIterations !== undefined &&
-      (task.dataType !== "text" ||
-        task.trainingInformation.tensorBackend !== "gpt")
-    )
-      throw new Error("roundIterations is only supported for GPT text tasks");
 
     if (
       this.#roundIterations !== undefined &&
@@ -277,10 +280,14 @@ export class Trainer<D extends DataType, N extends Network> {
         round,
         totalClientRounds,
         validationDataset,
-        (preAggregationValidationDataset) =>
+        (preAggregationValidationDataset, trainOptions) =>
           Range(0, this.#roundDuration).map(
             () => () =>
-              this.model.train(dataset, preAggregationValidationDataset),
+              this.model.train(
+                dataset,
+                preAggregationValidationDataset,
+                trainOptions,
+              ),
           ),
       );
       this.#activeRound = roundGen;
@@ -331,45 +338,33 @@ export class Trainer<D extends DataType, N extends Network> {
         let firstBatch: Batched<DataFormat.ModelEncoded[D]> | undefined =
           next.value;
         let done = false;
-        const prefixedIterator: AsyncIterator<
-          Batched<DataFormat.ModelEncoded[D]>
-        > = {
-          next: async () => {
-            if (firstBatch !== undefined) {
-              const value = firstBatch;
-              firstBatch = undefined;
-              return { value, done: false };
-            }
+        const roundSlice = new Dataset<Batched<DataFormat.ModelEncoded[D]>>(
+          () => ({
+            next: async () => {
+              if (firstBatch !== undefined) {
+                const value = firstBatch;
+                firstBatch = undefined;
+                return { value, done: false };
+              }
 
-            return await trainingIterator.next();
-          },
-        };
+              const result = await trainingIterator.next();
+              if (result.done === true) done = true;
+              return result;
+            },
+          }),
+        );
 
         const roundGen = this.#executeRound(
           round,
           totalClientRounds,
           validationDataset,
-          (preAggregationValidationDataset) => {
-            const model = this.model as unknown as IterationTrainableTextModel;
-            if (typeof model.trainNextBatches !== "function")
-              throw new Error(
-                "model does not support iteration-based training",
-              );
-
-            return [
-              () =>
-                model.trainNextBatches(
-                  prefixedIterator as AsyncIterator<
-                    Batched<DataFormat.ModelEncoded["text"]>
-                  >,
-                  roundIterations,
-                  preAggregationValidationDataset as
-                    | Dataset<Batched<DataFormat.ModelEncoded["text"]>>
-                    | undefined,
-                  (roundDone) => (done = roundDone),
-                ),
-            ];
-          },
+          (preAggregationValidationDataset, trainOptions) => [
+            () =>
+              this.model.train(roundSlice, preAggregationValidationDataset, {
+                ...trainOptions,
+                maxBatches: roundIterations,
+              }),
+          ],
         );
         this.#activeRound = roundGen;
         try {
@@ -398,6 +393,7 @@ export class Trainer<D extends DataType, N extends Network> {
       preAggregationValidationDataset:
         | Dataset<Batched<DataFormat.ModelEncoded[D]>>
         | undefined,
+      trainOptions: TrainOptions<D>,
     ) => Iterable<() => AsyncGenerator<BatchLogs, EpochLogs>>,
   ): AsyncGenerator<AsyncGenerator<BatchLogs, EpochLogs>, RoundLogs> {
     const roundValidationDataset = this.#shouldValidateRound(clientRound)
@@ -418,6 +414,10 @@ export class Trainer<D extends DataType, N extends Network> {
       this.#client.aggregator.round,
       totalClientRounds,
     );
+    const trainOptions: TrainOptions<D> =
+      this.#trainingHooks.length > 0
+        ? { hooks: this.#trainingHooks, hookContext: roundCtx }
+        : {};
     let epochsLogs = List<EpochLogs>();
 
     debug("Run round %d", clientRound);
@@ -435,6 +435,7 @@ export class Trainer<D extends DataType, N extends Network> {
 
       const epochStarters = createEpochStarters(
         preAggregationValidationDataset,
+        trainOptions,
       );
 
       // Before starting local training, validate the global model if configured.
