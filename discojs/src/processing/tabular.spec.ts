@@ -103,6 +103,49 @@ describe("preprocessRow", () => {
     expect(preprocessRow({ age: "40" }, [plain], "other")).to.deep.equal([40]);
   });
 
+  it("leaves a scaled column unchanged when no statistics were fitted", () => {
+    const minMax: ColumnInfo = {
+      ...age,
+      preprocessConfig: { missing: { handling: "raise" }, scaling: "min-max" },
+    };
+    const maxAbs: ColumnInfo = {
+      ...age,
+      preprocessConfig: {
+        missing: { handling: "raise" },
+        scaling: "max-absolute",
+      },
+    };
+
+    expect(preprocessRow({ age: "40" }, [age], "other")).to.deep.equal([40]);
+    expect(preprocessRow({ age: "40" }, [minMax], "other")).to.deep.equal([40]);
+    expect(preprocessRow({ age: "40" }, [maxAbs], "other")).to.deep.equal([40]);
+  });
+
+  it("throws when fitted statistics omit a scaled column", () => {
+    const minMax: ColumnInfo = {
+      ...age,
+      preprocessConfig: { missing: { handling: "raise" }, scaling: "min-max" },
+    };
+    const maxAbs: ColumnInfo = {
+      ...age,
+      preprocessConfig: {
+        missing: { handling: "raise" },
+        scaling: "max-absolute",
+      },
+    };
+    const empty = columnStats();
+
+    expect(() => preprocessRow({ age: "40" }, [age], "other", empty)).to.throw(
+      /standardization statistics are not defined/,
+    );
+    expect(() =>
+      preprocessRow({ age: "40" }, [minMax], "other", empty),
+    ).to.throw(/min-max statistics are not defined/);
+    expect(() =>
+      preprocessRow({ age: "40" }, [maxAbs], "other", empty),
+    ).to.throw(/max-absolute statistic is not defined/);
+  });
+
   it("scales by min-max and max absolute value", () => {
     const minMax: ColumnInfo = {
       ...age,

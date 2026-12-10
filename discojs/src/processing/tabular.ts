@@ -536,14 +536,14 @@ function scale(
   const { scaling } = column.preprocessConfig;
   if (scaling === undefined)
     throw new Error(`scaling is not defined for column "${column.name}"`);
-  if (scaling === "none") return value;
+  if (scaling === "none" || stats === undefined) return value;
 
   // scale row value based on configuration
   const name = column.name;
   switch (scaling) {
     case "standardization": {
-      const mean = stats?.means[name];
-      const std = stats?.stds[name];
+      const mean = stats.means[name];
+      const std = stats.stds[name];
       if (mean === undefined || std === undefined)
         throw new Error(
           `standardization statistics are not defined for column "${name}"`,
@@ -552,8 +552,8 @@ function scale(
       return (value - mean) / std;
     }
     case "min-max": {
-      const min = stats?.mins[name];
-      const max = stats?.maxs[name];
+      const min = stats.mins[name];
+      const max = stats.maxs[name];
       if (min === undefined || max === undefined)
         throw new Error(
           `min-max statistics are not defined for column "${name}"`,
@@ -562,7 +562,7 @@ function scale(
       return (value - min) / (max - min);
     }
     case "max-absolute": {
-      const maxAbs = stats?.maxAbs[name];
+      const maxAbs = stats.maxAbs[name];
       if (maxAbs === undefined)
         throw new Error(
           `max-absolute statistic is not defined for column "${name}"`,
