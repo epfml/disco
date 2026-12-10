@@ -30,9 +30,25 @@ it("submits with tabular task", () => {
         roundDuration: 2,
         validationSplit: 0,
         minNbOfParticipants: 2,
-        inputColumns: ["input"],
-        categoricalColumns: {},
-        outputColumn: "output",
+        columnsInfo: [
+          {
+            name: "input",
+            categories: [],
+            preprocessConfig: {
+              missing: { handling: "raise" },
+              scaling: "standardization",
+            },
+          },
+          {
+            name: "output",
+            categories: ["0", "1"],
+            preprocessConfig: {
+              missing: { handling: "raise" },
+              encoding: { method: "one-hot" },
+            },
+          },
+        ],
+        outputColumnName: "output",
         tensorBackend: "tfjs",
       },
     } satisfies Task<"tabular", "federated">);
@@ -119,9 +135,25 @@ for (const aggregation of [
           roundDuration: 2,
           validationSplit: 0,
           minNbOfParticipants: 2,
-          inputColumns: ["input"],
-          categoricalColumns: {},
-          outputColumn: "output",
+          columnsInfo: [
+            {
+              name: "input",
+              categories: [],
+              preprocessConfig: {
+                missing: { handling: "raise" },
+                scaling: "standardization",
+              },
+            },
+            {
+              name: "output",
+              categories: ["0", "1"],
+              preprocessConfig: {
+                missing: { handling: "raise" },
+                encoding: { method: "one-hot" },
+              },
+            },
+          ],
+          outputColumnName: "output",
           tensorBackend: "tfjs",
         },
       });
@@ -183,9 +215,25 @@ it("does not submit aggregationParams when switching from byzantine to mean", ()
         roundDuration: 2,
         validationSplit: 0,
         minNbOfParticipants: 2,
-        inputColumns: ["input"],
-        categoricalColumns: {},
-        outputColumn: "output",
+        columnsInfo: [
+          {
+            name: "input",
+            categories: [],
+            preprocessConfig: {
+              missing: { handling: "raise" },
+              scaling: "standardization",
+            },
+          },
+          {
+            name: "output",
+            categories: ["0", "1"],
+            preprocessConfig: {
+              missing: { handling: "raise" },
+              encoding: { method: "one-hot" },
+            },
+          },
+        ],
+        outputColumnName: "output",
         tensorBackend: "tfjs",
       },
     } satisfies Task<"tabular", "federated">);
@@ -251,9 +299,25 @@ for (const aggregation of [
           roundDuration: 2,
           validationSplit: 0,
           minNbOfParticipants: 2,
-          inputColumns: ["input"],
-          categoricalColumns: {},
-          outputColumn: "output",
+          columnsInfo: [
+            {
+              name: "input",
+              categories: [],
+              preprocessConfig: {
+                missing: { handling: "raise" },
+                scaling: "standardization",
+              },
+            },
+            {
+              name: "output",
+              categories: ["0", "1"],
+              preprocessConfig: {
+                missing: { handling: "raise" },
+                encoding: { method: "one-hot" },
+              },
+            },
+          ],
+          outputColumnName: "output",
           tensorBackend: "tfjs",
         },
       });
@@ -291,10 +355,18 @@ function fillRemainingTabularFieldsAndSubmit(): void {
   cy.get("input[name='trainingInformation.roundDuration']").type("2");
   cy.get("input[name='trainingInformation.validationSplit']").type("0");
   cy.get("input[name='trainingInformation.minNbOfParticipants']").type("2");
-  cy.contains("Input columns names").within(() => {
-    cy.get("input[name='trainingInformation.inputColumns[0]']").type("input");
-  });
-  cy.get("input[name='trainingInformation.outputColumn']").type("output");
+  cy.contains("button", "Add Column").click();
+  cy.get("[role='dialog'] input[placeholder='feature name']").type("input");
+  cy.get("[role='dialog']").contains("button", "Save").click();
+
+  cy.contains("button", "Add Column").click();
+  cy.get("[role='dialog'] select[aria-label='Type']").select("categorical");
+  cy.get("[role='dialog'] input[placeholder='feature name']").type("output");
+  cy.get("[role='dialog'] input[aria-label='Category']").eq(0).type("0");
+  cy.get("[role='dialog'] input[aria-label='Category']").eq(1).type("1");
+  cy.get("[role='dialog']").contains("button", "Save").click();
+
+  cy.get("input[name='trainingInformation.outputColumnName']").type("output");
 
   const model = tf.sequential({
     layers: [

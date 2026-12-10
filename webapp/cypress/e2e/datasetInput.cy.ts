@@ -192,9 +192,33 @@ describe("tabular dataset input", () => {
   it("allows to input CSV", () => {
     setupServerWith(
       basicTask("tabular", {
-        inputColumns: ["a", "b"],
-        categoricalColumns: {},
-        outputColumn: "c",
+        columnsInfo: [
+          {
+            name: "a",
+            categories: [],
+            preprocessConfig: {
+              missing: { handling: "raise" },
+              scaling: "none",
+            },
+          },
+          {
+            name: "b",
+            categories: [],
+            preprocessConfig: {
+              missing: { handling: "raise" },
+              scaling: "none",
+            },
+          },
+          {
+            name: "c",
+            categories: ["0", "1"],
+            preprocessConfig: {
+              missing: { handling: "raise" },
+              encoding: { method: "one-hot" },
+            },
+          },
+        ],
+        outputColumnName: "c",
       }),
     );
 
