@@ -1,11 +1,6 @@
-import { Set } from "immutable";
-
 import type { DataType, Network } from "#types/index";
-import type { AggregationConfig, AggregationStrategy, Task } from "#task/index";
-import {
-  AGGREGATION_STRATEGIES_BY_SCHEME,
-  parseAggregationConfig,
-} from "#task/index";
+import type { AggregationConfig, Task } from "#task/index";
+import { TrainingInformation, parseAggregationConfig } from "#task/index";
 import type { Aggregator } from "#aggregator/aggregator";
 import type { MultiRoundAggregator } from "#aggregator/multiround";
 import { MeanAggregator } from "#aggregator/mean";
@@ -26,11 +21,8 @@ type AggregatorOptions = Partial<
 
 /**
  * Initializes an aggregator according to the task definition, the training scheme and the aggregator parameters.
- * Here is the ordered list of parameters used to define the aggregator and its default behavior:
- * task.trainingInformation.aggregation > options.scheme > task.trainingInformation.scheme
- *
- * If `task.trainingInformation.aggregation` is defined, we initialize the chosen aggregator with `options` parameter values.
- * Otherwise, we default to a MeanAggregator for both training schemes.
+ * The task selects the aggregator, which must be supported by the effective scheme
+ * (`options.scheme` if present, otherwise the task's scheme).
  *
  * For the MeanAggregator we rely on `options.scheme` and fallback on `task.trainingInformation.scheme` to infer default values.
  * Unless specified otherwise, for federated learning or local training the aggregator default to waiting
@@ -49,23 +41,10 @@ export function getAggregator(
   options: AggregatorOptions = {},
 ): Aggregator {
   const scheme = options.scheme ?? task.trainingInformation.scheme;
-  const aggregationConfig = parseAggregationConfig(task.trainingInformation);
-
-  if (scheme === "local") {
-    if (aggregationConfig.strategy !== "mean") {
-      throw new Error(
-        `${aggregationConfig.strategy} aggregation is not supported for local training`,
-      );
-    }
-  } else if (
-    !Set<AggregationStrategy>(AGGREGATION_STRATEGIES_BY_SCHEME[scheme]).has(
-      aggregationConfig.strategy,
-    )
-  ) {
-    throw new Error(
-      `${aggregationConfig.strategy} aggregation is not supported for ${scheme} training`,
-    );
-  }
+  const aggregationConfig = parseAggregationConfig(
+    scheme,
+    task.trainingInformation.aggregation,
+  );
 
   if (aggregationConfig.strategy === "secure") {
     return new SecureAggregator(aggregationConfig.params.maxShareValue);
@@ -100,7 +79,10 @@ export function getFederatedServerAggregator(
   task: Task<DataType, "federated">,
   options: Partial<MultiRoundOptions> = {},
 ): MultiRoundAggregator {
-  const aggregationConfig = parseAggregationConfig(task.trainingInformation);
+  const aggregationConfig =
+    TrainingInformation.networkToSchema.federated.shape.aggregation.parse(
+      task.trainingInformation.aggregation,
+    );
 
   return getMultiRoundAggregator(aggregationConfig, {
     roundCutOff: 0,

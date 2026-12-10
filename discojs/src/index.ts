@@ -72,9 +72,8 @@ export { split, gather } from "./utils/async_iterator.js";
 export {
   Task,
   TrainingInformation,
-  aggregationConfigSchema,
-  federatedAggregationConfigSchema,
-  AGGREGATION_STRATEGIES_BY_SCHEME,
+  aggregationStrategiesFor,
+  parseAggregationConfig,
   pushTask,
   fetchTasks,
 } from "./task/index.js";

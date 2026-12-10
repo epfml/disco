@@ -399,25 +399,15 @@
                 v-model="aggregationStrategy"
                 name="trainingInformation.aggregation.strategy"
                 as="select"
-                :disabled="scheme == 'local'"
+                :disabled="aggregationStrategies.length === 1"
               >
-                <!-- Federated supports mean & byzantine -->
-                <option v-if="scheme === 'federated'" value="mean">Mean</option>
-                <option v-if="scheme === 'federated'" value="byzantine">
-                  Byzantine
+                <option
+                  v-for="strategy in aggregationStrategies"
+                  :key="strategy"
+                  :value="strategy"
+                >
+                  {{ strategy.charAt(0).toUpperCase() + strategy.slice(1) }}
                 </option>
-                <!-- Decentralized supports mean, byzantine & secure -->
-                <option v-if="scheme === 'decentralized'" value="mean">
-                  Mean
-                </option>
-                <option v-if="scheme === 'decentralized'" value="byzantine">
-                  Byzantine
-                </option>
-                <option v-if="scheme === 'decentralized'" value="secure">
-                  Secure
-                </option>
-                <!-- Local supports only mean -->
-                <option v-if="scheme === 'local'" value="mean">Mean</option>
               </FormField>
 
               <!-- Secure Aggregator Parameters -->
@@ -735,7 +725,7 @@ import createDebug from "debug";
 import { isSet as isImmutableSet } from "immutable";
 import { storeToRefs } from "pinia";
 import { FieldArray, Form } from "vee-validate";
-import { ref, useTemplateRef, watch } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import * as z from "zod";
 
@@ -747,9 +737,7 @@ import {
   Task,
   Tokenizer,
   TrainingInformation,
-  aggregationConfigSchema,
-  federatedAggregationConfigSchema,
-  AGGREGATION_STRATEGIES_BY_SCHEME,
+  aggregationStrategiesFor,
   type AggregationStrategy,
   type DataType,
   type Network,
@@ -774,6 +762,9 @@ const { tasks } = storeToRefs(useTasksStore());
 
 const dataType = ref<DataType>("image");
 const scheme = ref<Network>("federated");
+const aggregationStrategies = computed(() =>
+  aggregationStrategiesFor(scheme.value),
+);
 const aggregationStrategy = ref<AggregationStrategy>("mean");
 const differentialPrivacy = ref(false);
 
@@ -793,15 +784,10 @@ watch([dataType, form], ([dataType, form]) => {
   }
 });
 
-watch([scheme, form], ([scheme, form]) => {
+watch([aggregationStrategies, form], ([strategies, form]) => {
   if (form === null) return;
 
-  if (
-    scheme === "local" ||
-    !(
-      AGGREGATION_STRATEGIES_BY_SCHEME[scheme] as readonly AggregationStrategy[]
-    ).includes(aggregationStrategy.value)
-  ) {
+  if (!strategies.includes(aggregationStrategy.value)) {
     form.setFieldValue("trainingInformation.aggregation.strategy", "mean");
     form.setFieldValue("trainingInformation.aggregation.params", undefined);
   }
@@ -818,26 +804,13 @@ window.onbeforeunload = (event) => {
   event.preventDefault();
 };
 
-const precommunicationSchema = z
-  .strictObject({
-    privacy: z
-      .strictObject({
-        // optional on input, default value is 1 when missing
-        clippingRadius: z.number().positive().default(1),
-        // privacy budget epsilon
-        epsilon: z.number().positive(),
-        // DP delta is a small probability
-        delta: z.number().gt(0).lt(1),
-      })
-      .transform((arg) => {
-        if (!differentialPrivacy.value) return undefined;
+const { decentralized, federated, local } = TrainingInformation.networkToSchema;
 
-        return arg;
-      })
-      .optional(),
-  })
-  .optional()
-  .transform((o) => (o?.privacy === undefined ? undefined : o));
+function preprocessPrecommunication<T extends z.ZodType>(schema: T) {
+  return schema.transform((config) =>
+    differentialPrivacy.value ? config : undefined,
+  );
+}
 
 function preprocessAggregation<T extends z.ZodType>(target: T) {
   return z.preprocess((val) => {
@@ -862,33 +835,20 @@ function preprocessAggregation<T extends z.ZodType>(target: T) {
 }
 
 const trainingInformationNetworks = z.union([
-  z.object({
-    scheme: z.literal("decentralized"),
-    minNbOfParticipants: z.number().positive().int(),
-    aggregation: preprocessAggregation(aggregationConfigSchema),
-    precommunication: precommunicationSchema,
-
-    // Maximum number of retries for connection failures
-    maxConnectionRetry: z.number().nonnegative().int().default(3),
-
-    // Maximum time for waiting peer connection
-    maxPeerConnectionTime: z.number().nonnegative().int().default(60_000),
-
-    // Maximum time for waiting for the latest model syncing
-    // (used when new client joins in the middle of the training)
-    maxModelSyncTime: z.number().nonnegative().int().default(30_000),
-  }),
-  z.object({
-    scheme: z.literal("federated"),
-    minNbOfParticipants: z.number().positive().int(),
-    aggregation: preprocessAggregation(federatedAggregationConfigSchema),
-    precommunication: precommunicationSchema,
-  }),
-  z.object({
-    scheme: z.literal("local"),
-    aggregation: preprocessAggregation(
-      TrainingInformation.networkToSchema.local.shape.aggregation,
+  decentralized.extend({
+    aggregation: preprocessAggregation(decentralized.shape.aggregation),
+    precommunication: preprocessPrecommunication(
+      decentralized.shape.precommunication,
     ),
+  }),
+  federated.extend({
+    aggregation: preprocessAggregation(federated.shape.aggregation),
+    precommunication: preprocessPrecommunication(
+      federated.shape.precommunication,
+    ),
+  }),
+  local.extend({
+    aggregation: preprocessAggregation(local.shape.aggregation),
   }),
 ]);
 

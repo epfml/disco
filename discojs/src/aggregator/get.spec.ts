@@ -2,11 +2,7 @@ import { Set } from "immutable";
 import { describe, expect, it } from "vitest";
 
 import type { Task } from "#task/index";
-import {
-  TrainingInformation,
-  aggregationConfigSchema,
-  parseAggregationConfig,
-} from "#task/index";
+import { TrainingInformation, parseAggregationConfig } from "#task/index";
 import { defaultTasks } from "#root/index";
 import { WeightsContainer } from "#weights/index";
 import { MeanAggregator } from "#aggregator/mean";
@@ -113,7 +109,7 @@ describe("federated server aggregator", () => {
 describe("aggregation config parsing", () => {
   it("resolves defaults for byzantine and secure", () => {
     expect(
-      aggregationConfigSchema.parse({
+      parseAggregationConfig("federated", {
         strategy: "byzantine",
       }),
     ).to.deep.equal({
@@ -122,7 +118,7 @@ describe("aggregation config parsing", () => {
     });
 
     expect(
-      aggregationConfigSchema.parse({
+      parseAggregationConfig("decentralized", {
         strategy: "secure",
       }),
     ).to.deep.equal({
@@ -131,11 +127,9 @@ describe("aggregation config parsing", () => {
     });
 
     expect(
-      parseAggregationConfig({
-        aggregation: {
-          strategy: "mean",
-          params: undefined,
-        },
+      parseAggregationConfig("local", {
+        strategy: "mean",
+        params: undefined,
       }),
     ).to.deep.equal({
       strategy: "mean",
@@ -143,7 +137,7 @@ describe("aggregation config parsing", () => {
     });
 
     expect(
-      aggregationConfigSchema.parse({
+      parseAggregationConfig("local", {
         strategy: "mean",
         params: {},
       }),
@@ -155,14 +149,14 @@ describe("aggregation config parsing", () => {
 
   it("rejects unknown or misspelled keys and params on mean", () => {
     expect(() =>
-      aggregationConfigSchema.parse({
+      parseAggregationConfig("federated", {
         strategy: "byzantine",
         params: { clipingRadius: 2.0 },
       }),
     ).to.throw();
 
     expect(() =>
-      aggregationConfigSchema.parse({
+      parseAggregationConfig("local", {
         strategy: "mean",
         params: { clippingRadius: 1.0 },
       }),

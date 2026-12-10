@@ -11,40 +11,21 @@ import type {
 import {
   defaultTasks,
   GPT,
-  aggregationConfigSchema,
-  AGGREGATION_STRATEGIES_BY_SCHEME,
+  TrainingInformation,
+  aggregationStrategiesFor,
+  parseAggregationConfig,
 } from "@epfml/discojs";
 
 const aggregationStrategies = ImmutableSet<AggregationStrategy>(
-  Object.values(AGGREGATION_STRATEGIES_BY_SCHEME).flat(),
+  Object.values(TrainingInformation.networkToSchema).flatMap((schema) =>
+    aggregationStrategiesFor(schema.shape.scheme.value),
+  ),
 );
 
-function assertSupportedAggregator(
-  scheme: Network,
-  strategy: AggregationStrategy,
-): void {
-  if (scheme === "local") {
-    if (strategy !== "mean") {
-      throw new Error(
-        `${strategy} aggregator is not supported for local training`,
-      );
-    }
-    return;
-  }
-  if (
-    !ImmutableSet<AggregationStrategy>(
-      AGGREGATION_STRATEGIES_BY_SCHEME[scheme],
-    ).has(strategy)
-  ) {
-    throw new Error(
-      `${strategy} aggregation is not supported for ${scheme} training`,
-    );
-  }
-}
-
 function parseAggregator(raw: string): AggregationStrategy {
-  if (aggregationStrategies.has(raw as AggregationStrategy)) {
-    return raw as AggregationStrategy;
+  const strategy = aggregationStrategies.find((strategy) => strategy === raw);
+  if (strategy !== undefined) {
+    return strategy;
   }
   throw new Error(`Aggregator ${raw} is not supported.`);
 }
@@ -311,8 +292,8 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
     // Aggregator
     aggregator: {
       type: parseAggregator,
-      typeLabel: "mean|byzantine|secure",
-      description: 'Type of weight aggregator ("mean", "byzantine", "secure")',
+      typeLabel: aggregationStrategies.join("|"),
+      description: "Type of weight aggregator",
       defaultValue: "mean",
     },
 
@@ -394,7 +375,6 @@ const {
 } = unsafeArgs;
 
 const baseTask = await provider.getTask();
-assertSupportedAggregator(baseTask.trainingInformation.scheme, cliAggregator);
 
 // Preserve task defaults for the same strategy when CLI omits or partially overrides params
 const existingParams =
@@ -402,10 +382,13 @@ const existingParams =
     ? baseTask.trainingInformation.aggregation.params
     : undefined;
 
-const aggregationConfig = aggregationConfigSchema.parse({
-  strategy: cliAggregator,
-  params: { ...existingParams, ...cliAggregatorParams },
-});
+const aggregationConfig = parseAggregationConfig(
+  baseTask.trainingInformation.scheme,
+  {
+    strategy: cliAggregator,
+    params: { ...existingParams, ...cliAggregatorParams },
+  },
+);
 
 export const args: BenchmarkArguments = {
   ...restUnsafeArgs,
@@ -460,14 +443,10 @@ export const args: BenchmarkArguments = {
         task.trainingInformation.learningRate = unsafeArgs.learningRate;
       }
 
-      assertSupportedAggregator(
+      task.trainingInformation.aggregation = parseAggregationConfig(
         task.trainingInformation.scheme,
-        aggregationConfig.strategy,
+        aggregationConfig,
       );
-      // Scheme compatibility is enforced above; TS cannot narrow a union property write in one line.
-      (
-        task.trainingInformation as { aggregation: AggregationConfig }
-      ).aggregation = aggregationConfig;
 
       // For DP
       const { dpDefaultClippingRadius, epsilon, delta } = unsafeArgs;

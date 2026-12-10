@@ -50,29 +50,6 @@ const secureAggregationConfigSchema = z.strictObject({
     .default({ maxShareValue: 100 }),
 });
 
-export const federatedAggregationConfigSchema = z.discriminatedUnion(
-  "strategy",
-  [meanAggregationConfigSchema, byzantineAggregationConfigSchema],
-);
-
-export const aggregationConfigSchema = z.discriminatedUnion("strategy", [
-  meanAggregationConfigSchema,
-  byzantineAggregationConfigSchema,
-  secureAggregationConfigSchema,
-]);
-
-export type AggregationConfig = z.infer<typeof aggregationConfigSchema>;
-export type AggregationStrategy = AggregationConfig["strategy"];
-
-/** Supported aggregation strategies for each collaborative training scheme. */
-export const AGGREGATION_STRATEGIES_BY_SCHEME = {
-  federated: ["mean", "byzantine"],
-  decentralized: ["mean", "byzantine", "secure"],
-} as const satisfies Record<
-  Exclude<Network, "local">,
-  readonly AggregationStrategy[]
->;
-
 export namespace TrainingInformation {
   export const baseSchema = z.object({
     // number of epochs to run training for
@@ -147,7 +124,11 @@ export namespace TrainingInformation {
       // minimum number of participants required to train collaboratively
       // In decentralized Learning the default is 3, in federated learning it is 2
       minNbOfParticipants: z.number().positive().int(),
-      aggregation: aggregationConfigSchema,
+      aggregation: z.discriminatedUnion("strategy", [
+        meanAggregationConfigSchema,
+        byzantineAggregationConfigSchema,
+        secureAggregationConfigSchema,
+      ]),
       precommunication: precommunicationConfigSchema.optional(),
       privacy: legacyPrivacyField,
 
@@ -164,13 +145,18 @@ export namespace TrainingInformation {
     federated: z.object({
       scheme: z.literal("federated"),
       minNbOfParticipants: z.number().positive().int(),
-      aggregation: federatedAggregationConfigSchema,
+      aggregation: z.discriminatedUnion("strategy", [
+        meanAggregationConfigSchema,
+        byzantineAggregationConfigSchema,
+      ]),
       precommunication: precommunicationConfigSchema.optional(),
       privacy: legacyPrivacyField,
     }),
     local: z.object({
       scheme: z.literal("local"),
-      aggregation: meanAggregationConfigSchema,
+      aggregation: z.discriminatedUnion("strategy", [
+        meanAggregationConfigSchema,
+      ]),
     }),
   } satisfies Record<Network, unknown>;
 }
@@ -182,11 +168,33 @@ export type TrainingInformation<
   z.infer<(typeof TrainingInformation.dataTypeToSchema)[D]> &
   z.infer<(typeof TrainingInformation.networkToSchema)[N]>;
 
-/**
- * Validates and resolves default aggregator parameters from training information.
- */
+export type AggregationConfig = z.infer<
+  (typeof TrainingInformation.networkToSchema)[Network]["shape"]["aggregation"]
+>;
+export type AggregationStrategy = AggregationConfig["strategy"];
+
+/** Lists the aggregation strategies accepted by the network schema. */
+export function aggregationStrategiesFor(
+  scheme: Network,
+): readonly AggregationStrategy[] {
+  return TrainingInformation.networkToSchema[
+    scheme
+  ].shape.aggregation.options.flatMap((option) => [
+    ...option.shape.strategy.values,
+  ]);
+}
+
+/** Validates the configuration for the given scheme and resolves parameter defaults. */
 export function parseAggregationConfig(
-  info: Pick<TrainingInformation<DataType, Network>, "aggregation">,
+  scheme: Network,
+  config: { strategy: AggregationStrategy; params?: unknown },
 ): AggregationConfig {
-  return aggregationConfigSchema.parse(info.aggregation);
+  if (!aggregationStrategiesFor(scheme).includes(config.strategy)) {
+    throw new Error(
+      `${config.strategy} aggregation is not supported for ${scheme} training`,
+    );
+  }
+  return TrainingInformation.networkToSchema[scheme].shape.aggregation.parse(
+    config,
+  );
 }
