@@ -13,6 +13,7 @@ export class LocalClient extends Client<"local"> {
   // disposing tensors owned by the model.
   override onRoundEndCommunication(
     weights: WeightsContainer,
+    _nbSamples: number,
   ): Promise<WeightsContainer> {
     return Promise.resolve(weights.map((weight) => weight.clone()));
   }

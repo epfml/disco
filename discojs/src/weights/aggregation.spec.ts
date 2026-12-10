@@ -1,7 +1,7 @@
 import * as tf from "@tensorflow/tfjs";
 import { assert, describe, it } from "vitest";
 import { WeightsContainer } from "#weights/weights_container";
-import { avg, sum, diff } from "#weights/aggregation";
+import { avg, weightedAvg, sum, diff } from "#weights/aggregation";
 
 describe("weights aggregation", () => {
   it("avg of weights with two operands", async () => {
@@ -63,6 +63,46 @@ describe("weights aggregation", () => {
       [[2, 3], [4]],
     );
     result.dispose();
+  });
+
+  // coefficients of 1 and 3 give shares of 0.25 and 0.75, which float32 represents exactly
+  it("weightedAvg counts each operand proportionally to its coefficient", async () => {
+    const actual = weightedAvg(
+      [WeightsContainer.of([0, 4], [8]), WeightsContainer.of([4, 0], [0])],
+      [1, 3],
+    );
+    const expected = WeightsContainer.of([3, 1], [2]);
+
+    assert.isTrue(await actual.equals(expected));
+  });
+
+  it("weightedAvg with equal coefficients is the same as avg", async () => {
+    const inputs = [
+      WeightsContainer.of([1, 2, 3, -1], [-5, 6]),
+      WeightsContainer.of([3, 4, 7, 1], [-15, 4]),
+    ];
+
+    assert.isTrue(await weightedAvg(inputs, [5, 5]).equals(avg(inputs)));
+  });
+
+  it("weightedAvg does not leak tensors", () => {
+    const baseline = tf.memory().numTensors;
+
+    const inputs = [
+      WeightsContainer.of([0, 4], [8]),
+      WeightsContainer.of([4, 0], [0]),
+    ];
+    const result = weightedAvg(inputs, [1, 3]);
+
+    inputs.forEach((input) => input.dispose());
+    result.dispose();
+    assert.strictEqual(tf.memory().numTensors, baseline);
+  });
+
+  it("weightedAvg throws without one coefficient per weight", () => {
+    const inputs = [WeightsContainer.of([0]), WeightsContainer.of([4])];
+
+    assert.throws(() => weightedAvg(inputs, [1]));
   });
 
   it("sum of weights with two operands", async () => {

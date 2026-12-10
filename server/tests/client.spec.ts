@@ -5,6 +5,7 @@ import type {
   DataType,
   Model,
   Network,
+  Task,
   TaskProvider,
   ModelCard,
   decentralizedMessages,
@@ -204,6 +205,48 @@ describe("federated client", () => {
       expect(connection.socket.readyState).to.equal(WebSocket.CLOSED);
     });
     await client.disconnect();
+  });
+
+  it("gets the mean weighted by the number of samples when the task asks for it", async () => {
+    const baseTask = await defaultTasks.titanic.getTask();
+    const task: Task<"tabular", "federated"> = {
+      ...baseTask,
+      trainingInformation: {
+        ...baseTask.trainingInformation,
+        aggregationStrategy: "mean",
+        aggregationParams: { weightBySamples: true },
+      },
+    };
+    const url = await startServer(
+      [defaultModels.TitanicClassifier],
+      [{ ...defaultTasks.titanic, getTask: () => Promise.resolve(task) }],
+    );
+    const client1 = withoutModel(
+      new FederatedClient(url, task, new MeanAggregator()),
+    );
+    const client2 = withoutModel(
+      new FederatedClient(url, task, new MeanAggregator()),
+    );
+
+    try {
+      await client1.connect();
+      await client2.connect();
+      await client1.onRoundBeginCommunication();
+      await client2.onRoundBeginCommunication();
+
+      // 1 and 3 samples give shares of 0.25 and 0.75, which float32 represents exactly
+      const aggregates = await Promise.all([
+        client1.onRoundEndCommunication(WeightsContainer.of([0], [8]), 1),
+        client2.onRoundEndCommunication(WeightsContainer.of([4], [0]), 3),
+      ]);
+
+      for (const aggregate of aggregates)
+        expect(await aggregate.equals(WeightsContainer.of([3], [2]))).to.be
+          .true;
+    } finally {
+      await client1.disconnect();
+      await client2.disconnect();
+    }
   });
 
   it("fails to connect to invalid task", async () => {
@@ -423,7 +466,10 @@ describe("peer failing to begin a round", () => {
 
       // the round never completes, the peers of every round are unreachable
       let failedRoundStart = givesUpOnRound();
-      const round = client.onRoundEndCommunication(new WeightsContainer([[1]]));
+      const round = client.onRoundEndCommunication(
+        new WeightsContainer([[1]]),
+        1,
+      );
       round.catch(() => undefined);
 
       // failing to connect to the round's peers
@@ -516,6 +562,7 @@ describe("client disconnecting while waiting on the server", () => {
         await client.onRoundBeginCommunication();
         const round = client.onRoundEndCommunication(
           new WeightsContainer([[1]]),
+          1,
         );
         await settled();
 
@@ -558,6 +605,7 @@ describe("client disconnecting while waiting on the server", () => {
         await client.onRoundBeginCommunication();
         const round = client.onRoundEndCommunication(
           new WeightsContainer([[1]]),
+          1,
         );
         await settled();
 
@@ -754,6 +802,7 @@ describe("client disconnecting while waiting on the server", () => {
         await client.onRoundBeginCommunication();
         const round = client.onRoundEndCommunication(
           new WeightsContainer([[1]]),
+          1,
         );
         // Wait until the client starts connecting to the peers of the round
         // It gets stuck trying to connect as the peer is unreachable
@@ -786,6 +835,7 @@ describe("client disconnecting while waiting on the server", () => {
         await client.onRoundBeginCommunication();
         const round = client.onRoundEndCommunication(
           new WeightsContainer([[1]]),
+          1,
         );
         // Wait until the client starts connecting to the peers of the round
         // It gets stuck trying to connect as the peer is unreachable

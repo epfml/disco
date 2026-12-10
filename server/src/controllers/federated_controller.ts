@@ -235,7 +235,8 @@ export class FederatedController<D extends DataType> extends TrainingController<
            * A client sends a weight update to the server
            */
           case MessageTypes.SendPayload: {
-            const { payload, round } = msg;
+            // nbSamples can be undefined if the task does not weight contributions by it
+            const { payload, round, nbSamples } = msg;
             // This case should generally not happen under normal operation,
             // as clients should only contribute to the current round
             // and have no way to be ahead of the server's current round
@@ -270,7 +271,15 @@ export class FederatedController<D extends DataType> extends TrainingController<
                   round,
                 );
                 this.#pendingUpdateRecipients.set(clientId, ws);
-                this.#aggregator.add(clientId, weights, round);
+                // Throws on a missing or invalid number of samples when the task weights
+                // contributions by it, which will crash the client
+                this.#aggregator.add(
+                  clientId,
+                  weights,
+                  round,
+                  undefined,
+                  nbSamples,
+                );
                 added = true;
                 debug(
                   `Successfully added contribution from client [%s] for round ${round}`,

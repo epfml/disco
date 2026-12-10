@@ -22,7 +22,11 @@ export const aggregationConfigSchema = z.discriminatedUnion(
   [
     z.object({
       aggregationStrategy: z.literal("mean"),
-      aggregationParams: z.undefined().optional(),
+      aggregationParams: z
+        .strictObject({
+          weightBySamples: z.boolean().default(false),
+        })
+        .optional(), // Otherwise we would need to specify weightBySamples for all default tasks
     }),
     z.object({
       aggregationStrategy: z.literal("byzantine"),
@@ -178,4 +182,20 @@ export function parseAggregationConfig(
     aggregationStrategy: info.aggregationStrategy,
     aggregationParams: info.aggregationParams,
   });
+}
+
+/**
+ * Whether contributions are weighted by the number of samples their node trained on.
+ */
+export function isWeightedBySamples(
+  info: Pick<
+    TrainingInformation<DataType, Network>,
+    "aggregationStrategy" | "aggregationParams"
+  >,
+): boolean {
+  const config = parseAggregationConfig(info);
+  return (
+    config.aggregationStrategy === "mean" &&
+    config.aggregationParams?.weightBySamples === true
+  );
 }

@@ -92,16 +92,12 @@ export async function runFederatedUser<D extends DataType>(
  */
 async function simulateClient(
   url: URL,
-  aggregatorType: "mean" | "secure",
+  task: Task<"image", "decentralized">,
+  aggregator: MeanAggregator | SecureAggregator,
   input: number[],
+  nbSamples: number,
   rounds: number,
 ): Promise<[WeightsContainer, Client<"decentralized">]> {
-  const task = await defaultTasks.cifar10.getTask();
-  const aggregator =
-    aggregatorType === "mean"
-      ? new MeanAggregator(0, 1, "relative")
-      : new SecureAggregator();
-
   const client = new DecentralizedClient(url, task, aggregator);
   await client.connect();
 
@@ -110,7 +106,7 @@ async function simulateClient(
   for (let r = 0; r < rounds; r++) {
     await client.onRoundBeginCommunication();
     await new Promise((resolve) => setTimeout(resolve, 1_000));
-    weights = await client.onRoundEndCommunication(weights);
+    weights = await client.onRoundEndCommunication(weights, nbSamples);
   }
 
   return [weights, client];
@@ -131,9 +127,17 @@ export async function reachDecentralizedConsensus(
     [0.002, 5, 30, 11],
     [0.003, 13, 11, 12],
   );
+  const task = await defaultTasks.cifar10.getTask();
   const actual = await Promise.all(
     contributions
-      .map(async (w) => await simulateClient(url, aggregatorType, w, rounds))
+      .map(async (w) => {
+        const aggregator =
+          aggregatorType === "mean"
+            ? new MeanAggregator(0, 1, "relative")
+            : new SecureAggregator();
+        // the number of samples is ignored, the task doesn't weight contributions by it
+        return await simulateClient(url, task, aggregator, w, 1, rounds);
+      })
       .toArray(),
   );
   const consensuses = await Promise.all(
@@ -150,6 +154,45 @@ export async function reachDecentralizedConsensus(
       async (current) => await expectWSToBeClose(consensus, current),
     ),
   );
+}
+
+/**
+ * Creates three clients of a task weighting contributions by their number of samples,
+ * each with a different one, and expects all of them to reach the weighted mean.
+ */
+export async function reachWeightedDecentralizedConsensus(
+  url: URL,
+  task: Task<"image", "decentralized">,
+): Promise<void> {
+  // 1, 1 and 2 samples give shares of 0.25, 0.25 and 0.5,
+  // which makes the weighted mean differ from the plain one, [4, 5.33]
+  const contributions = List.of(
+    { weights: [0, 8], nbSamples: 1 },
+    { weights: [4, 0], nbSamples: 1 },
+    { weights: [8, 8], nbSamples: 2 },
+  );
+  const expected = WeightsContainer.of([5, 6]);
+
+  const actual = await Promise.all(
+    contributions
+      .map(async ({ weights, nbSamples }) => {
+        const aggregator = new MeanAggregator(0, 1, "relative", true);
+        return await simulateClient(
+          url,
+          task,
+          aggregator,
+          weights,
+          nbSamples,
+          1,
+        );
+      })
+      .toArray(),
+  );
+
+  for (const [consensus, client] of actual) {
+    await client.disconnect();
+    await expectWSToBeClose(consensus, expected);
+  }
 }
 
 /**

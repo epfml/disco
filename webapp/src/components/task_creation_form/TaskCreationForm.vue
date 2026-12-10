@@ -420,6 +420,14 @@
                 <option v-if="scheme === 'local'" value="mean">Mean</option>
               </FormField>
 
+              <!-- Mean Aggregator Parameters -->
+              <FormLabel
+                v-if="aggregationStrategy === 'mean' && scheme !== 'local'"
+                v-model="weightBySamples"
+                label="Weight contributions by the number of training samples"
+                type="checkbox"
+              />
+
               <!-- Secure Aggregator Parameters -->
               <FormLabel
                 v-if="aggregationStrategy === 'secure'"
@@ -776,6 +784,7 @@ const dataType = ref<DataType>("image");
 const scheme = ref<Network>("federated");
 const aggregationStrategy = ref<AggregationStrategy>("mean");
 const differentialPrivacy = ref(false);
+const weightBySamples = ref(false);
 
 const form = useTemplateRef("form");
 
@@ -846,6 +855,16 @@ const nonLocalNetworkSchema = z
   })
   .and(
     z.preprocess((val) => {
+      // The box isn't a form field, so its value is added here
+      if (
+        weightBySamples.value &&
+        typeof val === "object" &&
+        val !== null &&
+        "aggregationStrategy" in val &&
+        val.aggregationStrategy === "mean"
+      )
+        return { ...val, aggregationParams: { weightBySamples: true } };
+
       if (
         typeof val === "object" &&
         val !== null &&
