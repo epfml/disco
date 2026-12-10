@@ -129,6 +129,7 @@ const props = withDefaults(
   }>(),
   {
     canDelete: true,
+    emptyMessage: undefined,
   },
 );
 

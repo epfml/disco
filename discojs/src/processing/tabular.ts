@@ -11,7 +11,7 @@ export const columnStatsSchema = z
     maxAbs: z.record(z.string(), z.number().nonnegative()),
     modes: z.record(z.string(), z.string().min(1)),
   })
-  .strict(); // TODO: add refine, e.g. "stds should be defined for the same columns as means (but not the other way around)", "mins and maxs should be defined for the same columns" 
+  .strict(); // TODO: add refine, e.g. "stds should be defined for the same columns as means (but not the other way around)", "mins and maxs should be defined for the same columns"
 
 export type ColumnStats = z.infer<typeof columnStatsSchema>;
 
@@ -198,7 +198,10 @@ type SumCount = { sum: number; count: number };
 type WelfordState = { mean: number; squaredDiffSum: number; count: number };
 type BoundsState = { min: number; max: number; seen: boolean };
 type AbsState = { maxAbs: number; seen: boolean };
-type CategoryCounts = { order: readonly string[]; counts: Record<string, number>;};
+type CategoryCounts = {
+  order: readonly string[];
+  counts: Record<string, number>;
+};
 
 /**
  * Compute the statistics each input column's preprocessing needs.
@@ -238,7 +241,6 @@ export async function computeColumnStats(
 
     // identify needed stats if column is categorical
     if (isCategoricalColumn(columnInfo)) {
-
       // if mode is needed for categroical column, initialize categoryCounts state for respective column
       if (missing.handling === "impute" && missing.strategy === "mode") {
         modeCols.push(columnInfo.name);
@@ -256,7 +258,8 @@ export async function computeColumnStats(
     if (scaling === "standardization") {
       meanStdCols.push(columnInfo.name);
       welfordState[columnInfo.name] = { mean: 0, squaredDiffSum: 0, count: 0 };
-    } else if (missing.handling === "impute" && missing.strategy === "mean") { //ensures that mean is not computed again for columns where standardization and mean imputation is used
+    } else if (missing.handling === "impute" && missing.strategy === "mean") {
+      //ensures that mean is not computed again for columns where standardization and mean imputation is used
       meanCols.push(columnInfo.name);
       meanState[columnInfo.name] = { sum: 0, count: 0 };
     }
@@ -277,7 +280,11 @@ export async function computeColumnStats(
   // stream rows and compute stats depending on identified need by updating states
   for await (const row of rows) {
     // skip row if "delete-row" missing handling method is selected for the column and the row contains a missing value in the column
-    if (isDeleteRowMethodSelected && shouldBeDeletedRow(row, columnsWithDeleteRowMethod)) continue;
+    if (
+      isDeleteRowMethodSelected &&
+      shouldBeDeletedRow(row, columnsWithDeleteRowMethod)
+    )
+      continue;
 
     // update states for columns that need specific stats for imputation or scaling
     for (const col of meanCols)
@@ -335,7 +342,8 @@ export async function computeColumnStats(
     let bestCount = -1;
     for (const category of state.order) {
       const count = state.counts[category];
-      if (count !== undefined && count > bestCount) { // handling ties by choosing the firstly mentioned category in ColumnInfo with the highest count
+      if (count !== undefined && count > bestCount) {
+        // handling ties by choosing the firstly mentioned category in ColumnInfo with the highest count
         best = category;
         bestCount = count;
       }

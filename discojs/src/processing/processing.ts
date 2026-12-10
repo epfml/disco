@@ -53,7 +53,7 @@ export function preprocess<D extends DataType, N extends Network>(
               (row) => !shouldBeDeletedRow(row, columnsWithDeleteRowMethod),
             )
           : d;
-      
+
       // preprocess rows and return
       return rows.map((row) => [
         List(preprocessRow(row, columnsInfo, outputColumnName, stats)),
@@ -107,7 +107,7 @@ export function preprocessWithoutLabel<D extends DataType>(
               (row) => !shouldBeDeletedRow(row, columnsWithDeleteRowMethod),
             )
           : d;
-      
+
       // preprocess rows and return
       return rows.map((row) =>
         List(preprocessRow(row, columnsInfo, outputColumnName, stats)),

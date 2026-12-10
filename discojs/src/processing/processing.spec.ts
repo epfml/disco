@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { List } from "immutable";
 import { preprocess, preprocessWithoutLabel } from "#processing/processing";
-import type { ColumnInfo, ColumnStats } from "#processing/tabular";
+import type { ColumnInfo } from "#processing/tabular";
 import type { Task } from "#task/index";
 import { Dataset } from "#dataset/index";
 
