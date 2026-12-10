@@ -54,8 +54,25 @@ const customTask: TaskProvider<"tabular", "federated"> = {
         roundDuration: 10,
         validationSplit: 0,
         batchSize: 30,
-        inputColumns: ["Age"],
-        outputColumn: "Output",
+        columnsInfo: [
+          {
+            name: "Age",
+            categories: [],
+            preprocessConfig: {
+              missing: { handling: "raise" },
+              scaling: "standardization",
+            },
+          },
+          {
+            name: "Output",
+            categories: ["0", "1"],
+            preprocessConfig: {
+              missing: { handling: "raise" },
+              encoding: { method: "one-hot" },
+            },
+          },
+        ],
+        outputColumnName: "Output",
         scheme: "federated",
         aggregationStrategy: "mean",
         minNbOfParticipants: 2,

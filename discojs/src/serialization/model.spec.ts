@@ -78,9 +78,13 @@ describe("serialization", () => {
     });
     rawModel.compile({ optimizer: "sgd", loss: "meanSquaredError" });
     const metadata = {
-      tabularStandardization: {
+      columnStats: {
         means: { a: 1, b: 2 },
         stds: { a: 0.5, b: 3 },
+        mins: {},
+        maxs: {},
+        maxAbs: {},
+        modes: { sex: "female" },
       },
     };
     const model = new TFJS("tabular", rawModel, metadata);
@@ -104,16 +108,26 @@ describe("serialization", () => {
   describe("rejects malformed TFJS model metadata", () => {
     const cases: Record<string, Encodable> = {
       "non object": "metadata",
-      "non object standardization": { tabularStandardization: 1 },
-      "missing stds": { tabularStandardization: { means: { a: 0 } } },
+      "non object stats": { columnStats: 1 },
       "non number mean": {
-        tabularStandardization: { means: { a: "0" }, stds: { a: 1 } },
+        columnStats: {
+          means: { a: "0" },
+          stds: {},
+          mins: {},
+          maxs: {},
+          maxAbs: {},
+          modes: {},
+        },
       },
       "negative std": {
-        tabularStandardization: { means: { a: 0 }, stds: { a: -1 } },
-      },
-      "different columns": {
-        tabularStandardization: { means: { a: 0 }, stds: { b: 1 } },
+        columnStats: {
+          means: {},
+          stds: { a: -1 },
+          mins: {},
+          maxs: {},
+          maxAbs: {},
+          modes: {},
+        },
       },
     };
 
@@ -127,7 +141,14 @@ describe("serialization", () => {
 
   it("rejects metadata on a non-tabular TFJS model", async () => {
     const metadata = {
-      tabularStandardization: { means: { a: 0 }, stds: { a: 1 } },
+      columnStats: {
+        means: { a: 0 },
+        stds: { a: 1 },
+        mins: {},
+        maxs: {},
+        maxAbs: {},
+        modes: {},
+      },
     };
 
     await expect(

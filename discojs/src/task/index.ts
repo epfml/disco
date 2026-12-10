@@ -11,5 +11,6 @@ export type {
   AggregationConfig,
   AggregationStrategy,
 } from "./training_information.js";
+export type { ColumnInfo } from "../processing/tabular.js";
 
 export { pushTask, fetchTasks } from "./task_handler.js";

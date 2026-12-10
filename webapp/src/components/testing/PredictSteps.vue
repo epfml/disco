@@ -236,8 +236,15 @@ async function startTabularInference(
   dataset: UnlabeledDataset["tabular"],
 ): Promise<void> {
   const labels = {
-    input: List(task.trainingInformation.inputColumns),
-    output: `Predicted_${task.trainingInformation.outputColumn}`,
+    input: List(
+      task.trainingInformation.columnsInfo
+        .filter(
+          (columnInfo) =>
+            columnInfo.name !== task.trainingInformation.outputColumnName,
+        )
+        .map((columnInfo) => columnInfo.name),
+    ),
+    output: `Predicted_${task.trainingInformation.outputColumnName}`,
   };
   const validator = new Validator(task, model);
 

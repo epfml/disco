@@ -60,8 +60,8 @@
           </FormLabel>
         </IconCard>
 
-        <IconCard>
-          <template #title> Model </template>
+        <IconCard id="preprocessing" class="min-w-0">
+          <template #title> Preprocessing </template>
 
           <div class="flex flex-col">
             <FormLabel
@@ -117,129 +117,47 @@
               </FormLabel>
             </div>
 
-            <FormLabel
-              v-if="dataType === 'tabular'"
-              label="Input columns names"
-              type="required"
-            >
-              <FieldArray
-                v-slot="{ fields, push, remove }"
-                name="trainingInformation.inputColumns"
-              >
-                <div class="flex flex-row flex-wrap elems-gap">
-                  <div
-                    v-for="(entry, i) in fields"
-                    :key="entry.key"
-                    class="flex flex-row elems-gap"
-                  >
-                    <FormField
-                      :name="`trainingInformation.inputColumns[${i}]`"
-                      placeholder="feature name"
-                      as="input"
-                    />
-
-                    <CustomButton @click="remove(i)">
-                      <i class="fa-solid fa-xmark"></i>
-                    </CustomButton>
-                  </div>
-
-                  <CustomButton @click="push('')"> add column </CustomButton>
-                </div>
-              </FieldArray>
-            </FormLabel>
-
-            <FormLabel
-              v-if="dataType === 'tabular'"
-              label="Categorical input columns"
-            >
-              <FieldArray
-                v-slot="{
-                  fields: columns,
-                  push: pushColumn,
-                  remove: removeColumn,
-                }"
-                name="trainingInformation.categoricalColumns"
-              >
-                <div class="flex flex-col elems-gap">
-                  <div
-                    v-for="(columnEntry, i) in columns"
-                    :key="columnEntry.key"
-                    class="flex flex-col elems-gap"
-                  >
-                    <!-- Categorical column name -->
-                    <div class="flex flex-row items-start elems-gap">
-                      <div class="flex w-48 min-w-0 flex-col">
-                        <FormField
-                          :name="`trainingInformation.categoricalColumns[${i}].column`"
-                          placeholder="field_name"
-                          as="input"
-                          class="w-full"
-                        />
-                      </div>
-
-                      <CustomButton
-                        class="self-start shrink-0"
-                        @click="removeColumn(i)"
-                      >
-                        <i class="fa-solid fa-xmark"></i>
-                      </CustomButton>
-                    </div>
-
-                    <!-- Categories belonging to this feature -->
-                    <FieldArray
-                      v-slot="{
-                        fields: categories,
-                        push: pushCategory,
-                        remove: removeCategory,
-                      }"
-                      :name="`trainingInformation.categoricalColumns[${i}].categories`"
-                    >
-                      <div class="flex flex-row flex-wrap elems-gap pl-6">
-                        <div
-                          v-for="(categoryEntry, j) in categories"
-                          :key="categoryEntry.key"
-                          class="flex flex-row elems-gap"
-                        >
-                          <FormField
-                            :name="`trainingInformation.categoricalColumns[${i}].categories[${j}]`"
-                            placeholder="category"
-                            as="input"
-                            class="w-42"
-                          />
-
-                          <CustomButton @click="removeCategory(j)">
-                            <i class="fa-solid fa-xmark"></i>
-                          </CustomButton>
-                        </div>
-
-                        <CustomButton @click="pushCategory('')">
-                          add category
-                        </CustomButton>
-                      </div>
-                    </FieldArray>
-                  </div>
-
-                  <CustomButton
-                    @click="
-                      pushColumn({
-                        column: '',
-                        categories: [''],
-                      })
-                    "
-                  >
-                    add categorical column
-                  </CustomButton>
-                </div>
-              </FieldArray>
-            </FormLabel>
+            <div v-if="dataType === 'tabular'" class="flex flex-col">
+              <div class="flex flex-row items-center justify-between gap-3">
+                <span class="font-bold text-slate-600 dark:text-slate-200">
+                  Columns
+                  <span class="text-slate-400 dark:text-slate-400">*</span>
+                </span>
+                <CustomButton
+                  class="!box-border !h-5 !min-w-0 !px-3 !py-0 !text-sm !leading-5 !normal-case"
+                  @click="openNewFeature"
+                >
+                  Add Column
+                </CustomButton>
+              </div>
+              <div class="mt-2 min-w-0">
+                <ColumnDefinitionPreprocessingActionTable
+                  :columns="featureDefinitionColumns"
+                  :rows="featureDefinitionRows"
+                  :category-lists="featureCategoryLists"
+                  empty-message="No column"
+                  @edit="openFeature"
+                  @delete="openDeleteFeature"
+                />
+              </div>
+            </div>
+            <ColumnDefinitionPreprocessingModal
+              v-if="featureModalOpen"
+              :initial="featureDraft"
+              :readonly="featureReadOnly"
+              @commit="commitFeature"
+              @cancel="closeFeatureModal"
+              @remove="confirmDeleteFeature"
+            />
 
             <FormLabel
               v-if="dataType === 'tabular'"
+              class="mt-8"
               label="Output column name"
               type="required"
             >
               <FormField
-                name="trainingInformation.outputColumn"
+                name="trainingInformation.outputColumnName"
                 placeholder="predicated_value"
                 as="input"
               />
@@ -270,7 +188,13 @@
                 />
               </FormLabel>
             </div>
+          </div>
+        </IconCard>
 
+        <IconCard>
+          <template #title> Model </template>
+
+          <div class="flex flex-col">
             <FormLabel label="TFJS model.json file" type="required">
               <FormField v-slot="{ field }" name="model.topology">
                 <FileSelection type="json" v-bind="field" />
@@ -732,10 +656,10 @@
 
 <script lang="ts" setup>
 import createDebug from "debug";
-import { isSet as isImmutableSet } from "immutable";
+import { List, isSet as isImmutableSet } from "immutable";
 import { storeToRefs } from "pinia";
 import { FieldArray, Form } from "vee-validate";
-import { ref, useTemplateRef, watch } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import * as z from "zod";
 
@@ -753,6 +677,7 @@ import {
   type AggregationStrategy,
   type DataType,
   type Network,
+  type ColumnInfo,
 } from "@epfml/discojs";
 
 import { useToaster } from "@/composables/toaster";
@@ -763,6 +688,8 @@ import DISCOllaborative from "@/components/simple/DISCOllaborative.vue";
 import DISCOllaboratives from "@/components/simple/DISCOllaboratives.vue";
 import { useTasksStore } from "@/store";
 
+import ColumnDefinitionPreprocessingActionTable from "./ColumnDefinitionPreprocessingActionTable.vue";
+import ColumnDefinitionPreprocessingModal from "./ColumnDefinitionPreprocessingModal.vue";
 import FormField from "./FormField.vue";
 import FormLabel from "./FormLabel.vue";
 import FileSelection from "../dataset_input/FileSelection.vue";
@@ -771,6 +698,111 @@ const debug = createDebug("webapp:TaskForm");
 const router = useRouter();
 const toaster = useToaster();
 const { tasks } = storeToRefs(useTasksStore());
+
+const featureDefinitionColumns = List(["Name", "Preprocessing"]);
+const features = ref(List<ColumnInfo>());
+const featureDefinitionRows = computed(() => features.value.map(columnToRow));
+const featureCategoryLists = computed(() =>
+  features.value.map((column) => List(column.categories)),
+);
+
+const featureModalOpen = ref(false);
+const featureReadOnly = ref(false);
+const featureDraft = ref(numericalColumn(""));
+const editingFeatureIndex = ref<number>();
+
+function openNewFeature(): void {
+  editingFeatureIndex.value = undefined;
+  featureReadOnly.value = false;
+  featureDraft.value = numericalColumn("");
+  featureModalOpen.value = true;
+}
+
+function openFeature(index: number): void {
+  const current = features.value.get(index);
+  if (current === undefined) return;
+
+  editingFeatureIndex.value = index;
+  featureReadOnly.value = false;
+  featureDraft.value = current;
+  featureModalOpen.value = true;
+}
+
+function openDeleteFeature(index: number): void {
+  const current = features.value.get(index);
+  if (current === undefined) return;
+
+  editingFeatureIndex.value = index;
+  featureReadOnly.value = true;
+  featureDraft.value = current;
+  featureModalOpen.value = true;
+}
+
+function closeFeatureModal(): void {
+  featureModalOpen.value = false;
+  featureReadOnly.value = false;
+}
+
+function commitFeature(column: ColumnInfo): void {
+  const index = editingFeatureIndex.value;
+  features.value =
+    index === undefined
+      ? features.value.push(column)
+      : features.value.set(index, column);
+  closeFeatureModal();
+}
+
+function confirmDeleteFeature(): void {
+  const index = editingFeatureIndex.value;
+  if (index !== undefined) features.value = features.value.delete(index);
+  closeFeatureModal();
+}
+
+function numericalColumn(name: string): ColumnInfo {
+  return {
+    name,
+    categories: [],
+    preprocessConfig: {
+      missing: { handling: "raise" },
+      scaling: "standardization",
+    },
+  };
+}
+
+function columnToRow(column: ColumnInfo): List<string> {
+  return List([column.name, summarizeColumn(column)]);
+}
+
+function summarizeColumn(column: ColumnInfo): string {
+  const { missing } = column.preprocessConfig;
+  const na =
+    missing.handling === "raise"
+      ? "no NA allowed"
+      : missing.handling === "delete-row"
+        ? "drop row"
+        : missing.strategy === "constant"
+          ? `impute (const = ${missing.value})`
+          : `impute (${missing.strategy})`;
+
+  if (column.categories.length > 0) {
+    const { encoding } = column.preprocessConfig;
+    const enc =
+      encoding?.method === "hash"
+        ? `hash (bin count: ${encoding.binCount})`
+        : "One-hot";
+    return `Handle NA: ${na}\nEncode: ${enc}`;
+  }
+
+  const scaling = column.preprocessConfig.scaling ?? "none";
+  if (scaling === "none") return `Handle NA: ${na}`;
+  const scale =
+    scaling === "standardization"
+      ? "standard"
+      : scaling === "max-absolute"
+        ? "max-abs"
+        : scaling;
+  return `Handle NA: ${na}\nScale: ${scale}`;
+}
 
 const dataType = ref<DataType>("image");
 const scheme = ref<Network>("federated");
@@ -786,11 +818,17 @@ watch([dataType, form], ([dataType, form]) => {
     case "image":
       form.setFieldValue("trainingInformation.LABEL_LIST", [""]);
       break;
-    case "tabular":
-      form.setFieldValue("trainingInformation.inputColumns", [""]);
-      form.setFieldValue("trainingInformation.categoricalColumns", []);
-      break;
   }
+});
+
+watch([features, dataType, form], () => {
+  const taskForm = form.value;
+  if (taskForm === null || dataType.value !== "tabular") return;
+
+  taskForm.setFieldValue(
+    "trainingInformation.columnsInfo",
+    features.value.toArray(),
+  );
 });
 
 watch([scheme, form], ([scheme, form]) => {
@@ -982,60 +1020,9 @@ const schema = z
       z.object({
         ...Task.dataTypeToSchema.tabular.shape,
         ...TFJSModelSchema,
-        trainingInformation: TrainingInformation.dataTypeToSchema.tabular
-          .extend({
-            categoricalColumns: z
-              .array(
-                z.object({
-                  column: z.string().trim().min(1),
-                  categories: z.array(z.string().min(1)).min(1),
-                }),
-              )
-              .default([]),
-          })
-          // checked that there are no duplicate columns
-          .superRefine(({ inputColumns, categoricalColumns }, ctx) => {
-            const seenColumns = new Set<string>();
-
-            categoricalColumns.forEach(({ column, categories }, i) => {
-              if (seenColumns.has(column))
-                ctx.addIssue({
-                  code: "custom",
-                  path: ["categoricalColumns", i, "column"],
-                  message: "Categorical column is already defined",
-                });
-              seenColumns.add(column);
-
-              if (!inputColumns.includes(column))
-                ctx.addIssue({
-                  code: "custom",
-                  path: ["categoricalColumns", i, "column"],
-                  message:
-                    "Categorical columns must also be included in input columns",
-                });
-
-              const seenCategories = new Set<string>();
-              categories.forEach((category, j) => {
-                if (seenCategories.has(category))
-                  ctx.addIssue({
-                    code: "custom",
-                    path: ["categoricalColumns", i, "categories", j],
-                    message: "Category is already defined",
-                  });
-                seenCategories.add(category);
-              });
-            });
-          })
-          .transform(({ categoricalColumns, ...trainingInformation }) => ({
-            ...trainingInformation,
-            categoricalColumns: Object.fromEntries(
-              categoricalColumns.map(({ column, categories }) => [
-                column,
-                categories,
-              ]),
-            ),
-          }))
-          .and(trainingInformationNetworks),
+        trainingInformation: TrainingInformation.dataTypeToSchema.tabular.and(
+          trainingInformationNetworks,
+        ),
       }),
       z.object({
         ...Task.dataTypeToSchema.text.shape,
@@ -1164,10 +1151,19 @@ function onInvalidSubmit({
 }: {
   errors: Partial<Record<string, string>>;
 }): void {
+  const visibleErrors = Object.keys(errors).filter(
+    (name) => !name.startsWith("trainingInformation.columnsInfo"),
+  );
+  // Column names and categories come from the columns table, which is not a labeled field.
+  if (visibleErrors.length === 0) {
+    document
+      .getElementById("preprocessing")
+      ?.scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+
   const field = document.querySelector(
-    `label:has(${Object.keys(errors)
-      .map((name) => `> [name="${name}"]`)
-      .join(",")})`,
+    `label:has(${visibleErrors.map((name) => `> [name="${name}"]`).join(",")})`,
   );
   if (field === null) throw new Error("unable to find erroneous field");
 

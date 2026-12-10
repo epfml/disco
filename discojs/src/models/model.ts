@@ -1,13 +1,12 @@
 import type { WeightsContainer } from "#weights/index";
 import type { Dataset, Batched } from "#dataset/index";
 import type { DataFormat, DataType } from "#types/index";
-
-import type { StandardizationStats } from "#processing/tabular";
+import type { BatchLogs, EpochLogs, ValidationMetrics } from "#models/logs";
+import type { ColumnStats } from "#processing/tabular";
 
 export type ModelMetadata = {
-  tabularStandardization?: StandardizationStats;
+  columnStats?: ColumnStats;
 };
-import type { BatchLogs, EpochLogs, ValidationMetrics } from "#models/logs";
 
 /**
  * Trainable predictor
@@ -25,7 +24,7 @@ export abstract class Model<D extends DataType> implements Disposable {
   /** Set training state */
   abstract set weights(ws: WeightsContainer);
 
-  /** Optional metadata for tabular task data standardization */
+  /** Optional metadata for statistics to preprocess tabular data*/
   metadata?: ModelMetadata;
 
   /**

@@ -7,6 +7,7 @@ import type { GPTConfig } from "#models/implementations/index";
 import { TFJS } from "#models/tfjs";
 import type { Model, ModelMetadata } from "#models/model";
 import type { DataType } from "#types/index";
+import { columnStatsSchema } from "#processing/tabular";
 
 import type { Encoded } from "#serialization/coder";
 import {
@@ -21,25 +22,8 @@ const Type = {
 } as const;
 
 // numbers are finite as zod rejects NaN and Infinity
-const standardizationStatsSchema = z
-  .object({
-    means: z.record(z.string(), z.number()),
-    stds: z.record(z.string(), z.number().nonnegative()),
-  })
-  .refine(
-    ({ means, stds }) => {
-      const meanColumns = Object.keys(means);
-      const stdColumns = new Set(Object.keys(stds));
-      return (
-        meanColumns.length === stdColumns.size &&
-        meanColumns.every((column) => stdColumns.has(column))
-      );
-    },
-    { message: "means and stds should be defined for the same columns" },
-  );
-
 const metadataSchema = z.object({
-  tabularStandardization: standardizationStatsSchema.optional(),
+  columnStats: columnStatsSchema.optional(),
 }) satisfies z.ZodType<ModelMetadata>;
 
 /**
@@ -54,7 +38,7 @@ function decodeMetadata(
   // msgpack decodes an undefined array entry as null
   if (raw === undefined || raw === null) return undefined;
 
-  // metadata only holds tabular standardization
+  // metadata only holds fitted tabular column statistics
   if (datatype !== "tabular")
     throw new Error(
       `invalid TFJS model encoding: metadata is only supported for tabular models, got ${datatype}`,
@@ -123,7 +107,7 @@ export async function decode(encoded: Encoded): Promise<Model<DataType>> {
         datatype,
         // TODO totally unsafe casting
         rawModel as tf.io.ModelArtifacts,
-        // metadata for tabular task standardization
+        // fitted tabular statistics
         decodeMetadata(rawMetadata, datatype),
       ]);
     }
