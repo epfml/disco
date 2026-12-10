@@ -17,7 +17,7 @@
     "@tensorflow/tfjs-node": "catalog:",
     "immutable": "catalog:",
     "long": "4.0.0",
-    "protobufjs": "7.6.5"
+    "protobufjs": "7.6.6"
   },
   "devDependencies": {
     "nodemon": "3.1.14"
