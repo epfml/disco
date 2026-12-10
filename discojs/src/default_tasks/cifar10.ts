@@ -46,9 +46,9 @@ export const cifar10: TaskProvider<"image", "decentralized"> = {
           "truck",
         ],
         scheme: "decentralized",
-        aggregationStrategy: "mean",
-        privacy: {
-          differentialPrivacy: {
+        aggregation: { strategy: "mean" },
+        precommunication: {
+          privacy: {
             clippingRadius: 1,
             epsilon: 50,
             delta: 1e-5,
