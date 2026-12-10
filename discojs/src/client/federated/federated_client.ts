@@ -5,7 +5,7 @@ import type { DataType } from "#types/index";
 import type { WeightsContainer } from "#weights/index";
 import { weightsEncode, weightsDecode } from "#serialization/index";
 import { Client } from "#client/client";
-import { MType, type ClientConnected } from "#client/mtype";
+import { MType } from "#client/mtype";
 import {
   sendAndWaitWithRetry,
   waitMessage,
@@ -53,11 +53,12 @@ export class FederatedClient extends Client<"federated"> {
     }
     serverURL.pathname += `federated/${this.task.id}`;
     // Opens a new WebSocket connection with the server and listens to new messages over the channel
-    this._server = await WebSocketServer.connect(
+    const server = await WebSocketServer.connect(
       serverURL,
       messages.isMessageFromServer,
       messages.isMessageToServer,
     );
+    this._server = server;
 
     // c.f. setupServerCallbacks doc for explanation
     let receivedEnoughParticipants = false;
@@ -65,12 +66,10 @@ export class FederatedClient extends Client<"federated"> {
 
     this.aggregator.registerNode(SERVER_NODE_ID);
 
-    const msg: ClientConnected = {
-      type: MType.ClientConnected,
-    };
+    const msg = this.clientConnectedMessage();
     const { id, waitForMoreParticipants, payload, round, nbOfParticipants } =
       await sendAndWaitWithRetry(this.server, msg, MType.NewFederatedNodeInfo, {
-        signal: this.stopSignal,
+        signal: AbortSignal.any([this.stopSignal, server.closed]),
       });
 
     // This should come right after receiving the message to make sure

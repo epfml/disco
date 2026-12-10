@@ -1,9 +1,24 @@
 import path from "node:path";
 import { createReadStream } from "node:fs";
+import * as fs from "node:fs/promises";
 import { Dataset, extractColumn } from "@epfml/discojs";
-import type { DataFormat, DataType, Image, Task } from "@epfml/discojs";
-import { loadCSV, loadImage, loadImagesInDir } from "@epfml/discojs-node";
-import { Repeat } from "immutable";
+import type {
+  DataFormat,
+  DataType,
+  Image,
+  Network,
+  Task,
+} from "@epfml/discojs";
+import {
+  listLabeledImagesByCSV,
+  listLabeledImagesByFolder,
+  loadCSV,
+  loadImage,
+  loadImagesInDir,
+  loadLabeledImages,
+  loadText,
+} from "@epfml/discojs-node";
+import { Repeat, Set } from "immutable";
 
 function loadTextSamples(
   filePath: string,
@@ -178,5 +193,49 @@ export async function getTaskData<D extends DataType>(
     }
     default:
       throw new Error(`Data loader for ${taskID} not implemented.`);
+  }
+}
+
+/**
+ * Dataset of a private task, read from the given path as its data type
+ * requires, and split between the users. Images are either in one folder per
+ * label, or listed by a CSV as the webapp reads them.
+ */
+export async function getPrivateTaskData(
+  task: Task<DataType, Network>,
+  userIdx: number,
+  totalClient: number,
+  datasetPath: string,
+): Promise<Dataset<DataFormat.Raw[DataType]>> {
+  const isUsers = (_: unknown, i: number): boolean =>
+    i % totalClient === userIdx;
+
+  switch (task.dataType) {
+    case "tabular":
+      return loadCSV(datasetPath).filter(isUsers);
+    case "text":
+      return loadText(datasetPath).filter(isUsers);
+    case "image": {
+      const files = (await fs.stat(datasetPath)).isDirectory()
+        ? await listLabeledImagesByFolder(datasetPath)
+        : await listLabeledImagesByCSV(datasetPath);
+
+      const labels = Set(task.trainingInformation.LABEL_LIST);
+      const unknown = files
+        .map(({ label }) => label)
+        .toSet()
+        .subtract(labels);
+      if (unknown.size > 0)
+        throw new Error(
+          `the private task's labels are ${labels.join(", ")}, not ${unknown.join(", ")}`,
+        );
+
+      // Images of a folder are grouped by label and nothing shuffles them
+      // during training. It is done after the split, so each user's share
+      // stays the same.
+      return loadLabeledImages(
+        files.filter(isUsers).sortBy(() => Math.random()),
+      );
+    }
   }
 }

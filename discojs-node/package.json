@@ -25,6 +25,7 @@
     "@epfml/discojs": "workspace:",
     "csv-parse": "7.0.2",
     "debug": "catalog:",
+    "immutable": "catalog:",
     "node-fetch": "2.7.0",
     "sharp": "0.35.5"
   },
