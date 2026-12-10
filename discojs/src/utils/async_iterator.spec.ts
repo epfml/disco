@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gather, split } from "#utils/async_iterator";
+import { enumerate, gather, split } from "#utils/async_iterator";
 
 // Array.fromAsync not yet widely used (2024)
 async function arrayFromAsync<T>(iter: AsyncIterable<T>): Promise<T[]> {
@@ -49,5 +49,53 @@ describe("split", () => {
       for await (const _ of gen);
     }).rejects.toThrow();
     await expect(ret).rejects.toThrow();
+  });
+
+  it("closes the underlying generator on early break", async () => {
+    let finalized = false;
+    const [gen, ret] = split(
+      // eslint-disable-next-line @typescript-eslint/require-await
+      (async function* () {
+        try {
+          yield "first";
+          yield "second";
+          return "done";
+        } finally {
+          finalized = true;
+        }
+      })(),
+    );
+
+    for await (const value of gen) {
+      expect(value).toBe("first");
+      break;
+    }
+
+    expect(finalized).toBe(true);
+    await expect(ret).rejects.toThrow(/iterator closed before returning/);
+  });
+});
+
+describe("enumerate", () => {
+  it("closes the underlying generator on early break", async () => {
+    let finalized = false;
+    const enumerated = enumerate(
+      // eslint-disable-next-line @typescript-eslint/require-await
+      (async function* () {
+        try {
+          yield "first";
+          yield "second";
+        } finally {
+          finalized = true;
+        }
+      })(),
+    );
+
+    for await (const [index, value] of enumerated) {
+      expect([index, value]).toEqual([0, "first"]);
+      break;
+    }
+
+    expect(finalized).toBe(true);
   });
 });
