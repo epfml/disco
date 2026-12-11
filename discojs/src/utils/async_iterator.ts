@@ -35,6 +35,7 @@ export function split<T, U>(
 
   return [
     (async function* () {
+      let finished = false;
       try {
         while (true) {
           const v = await iter.next();
@@ -43,12 +44,22 @@ export function split<T, U>(
             continue;
           }
 
+          finished = true;
           returnResolve(v.value);
           return v.value;
         }
       } catch (e) {
+        finished = true;
         returnReject(e);
         throw e;
+      } finally {
+        if (!finished) {
+          try {
+            await iter.return?.();
+          } finally {
+            returnReject(new Error("iterator closed before returning"));
+          }
+        }
       }
     })(),
     returnPromise,
@@ -60,10 +71,23 @@ export function enumerate<T, U>(
   iter: AsyncIterator<T, U> | Iterator<T, U>,
 ): AsyncGenerator<[number, T], U> {
   return (async function* () {
-    for (let i = 0; ; i++) {
-      const v = await iter.next();
-      if (v.done) return v.value;
-      yield [i, v.value];
+    let finished = false;
+    try {
+      for (let i = 0; ; i++) {
+        const v = await iter.next();
+        if (v.done) {
+          finished = true;
+          return v.value;
+        }
+        yield [i, v.value];
+      }
+    } catch (e) {
+      finished = true;
+      throw e;
+    } finally {
+      if (!finished) {
+        await iter.return?.();
+      }
     }
   })();
 }

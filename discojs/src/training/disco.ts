@@ -17,13 +17,14 @@ import * as clients from "#client/index";
 import { preprocess, computeStandardizationStats } from "#processing/index";
 import * as async_iterator from "#utils/async_iterator";
 import type { GoldfishLossConfig } from "#models/implementations/gpt/config";
+import type { CommunicationTransform, TrainingHook } from "#training/hooks";
 import type { RoundLogs } from "#training/trainer";
 import { Trainer } from "#training/trainer";
 import type { RoundStatus, SummaryLogs } from "#training/types";
 import createDebug from "debug";
 const debug = createDebug("discojs:training:disco");
 
-interface DiscoConfig<N extends Network> {
+interface DiscoConfig<D extends DataType, N extends Network> {
   scheme: N;
   logger: Logger;
   debugLabel?: string;
@@ -36,6 +37,12 @@ interface DiscoConfig<N extends Network> {
    * you can switch this on to only do it once, trading memory for speed.
    */
   preprocessOnce: boolean;
+
+  /** Optional programmatic local training hooks appended after task-configured hooks. */
+  trainingHooks?: readonly TrainingHook<D>[];
+
+  /** Optional programmatic communication transforms applied before task-configured transforms. */
+  communicationTransforms?: readonly CommunicationTransform<D>[];
 }
 
 function buildSummaryLog(
@@ -101,10 +108,17 @@ export class Disco<D extends DataType, N extends Network> extends EventEmitter<{
       | clients.Client<N>
       | URL
       | { aggregator: Aggregator; url: URL },
-    config: Partial<DiscoConfig<N>>,
+    config: Partial<DiscoConfig<D, N>>,
   ) {
     super();
-    const { scheme, logger, preprocessOnce, debugLabel } = {
+    const {
+      scheme,
+      logger,
+      preprocessOnce,
+      debugLabel,
+      trainingHooks,
+      communicationTransforms,
+    } = {
       // cast as typescript is bad at generic
       scheme: task.trainingInformation.scheme as N,
       logger: new ConsoleLogger(),
@@ -133,7 +147,10 @@ export class Disco<D extends DataType, N extends Network> extends EventEmitter<{
     this.#debugLabel = debugLabel;
     this.#client = client;
     this.#task = task;
-    this.trainer = new Trainer(task, client);
+    this.trainer = new Trainer(task, client, {
+      trainingHooks,
+      communicationTransforms,
+    });
 
     // Simply propagate the training status events emitted by the client
     this.#client.on("status", (status) => this.emit("status", status));
