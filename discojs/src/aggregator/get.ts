@@ -1,6 +1,6 @@
 import type { DataType, Network } from "#types/index";
 import type { AggregationConfig, Task } from "#task/index";
-import { TrainingInformation, parseAggregationConfig } from "#task/index";
+import { parseAggregationConfig } from "#task/index";
 import type { Aggregator } from "#aggregator/aggregator";
 import type { MultiRoundAggregator } from "#aggregator/multiround";
 import { MeanAggregator } from "#aggregator/mean";
@@ -21,8 +21,8 @@ type AggregatorOptions = Partial<
 
 /**
  * Initializes an aggregator according to the task definition, the training scheme and the aggregator parameters.
- * The task selects the aggregator, which must be supported by the effective scheme
- * (`options.scheme` if present, otherwise the task's scheme).
+ * The effective scheme is `options.scheme` or the task's scheme. Local training
+ * uses mean aggregation. Collaborative training uses the task's configured aggregator.
  *
  * For the MeanAggregator we rely on `options.scheme` and fallback on `task.trainingInformation.scheme` to infer default values.
  * Unless specified otherwise, for federated learning or local training the aggregator default to waiting
@@ -79,10 +79,10 @@ export function getFederatedServerAggregator(
   task: Task<DataType, "federated">,
   options: Partial<MultiRoundOptions> = {},
 ): MultiRoundAggregator {
-  const aggregationConfig =
-    TrainingInformation.networkToSchema.federated.shape.aggregation.parse(
-      task.trainingInformation.aggregation,
-    );
+  const aggregationConfig = parseAggregationConfig(
+    "federated",
+    task.trainingInformation.aggregation,
+  );
 
   return getMultiRoundAggregator(aggregationConfig, {
     roundCutOff: 0,

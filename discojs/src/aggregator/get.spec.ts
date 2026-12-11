@@ -27,6 +27,20 @@ async function getByzantineTask(): Promise<Task<"tabular", "federated">> {
   };
 }
 
+async function getSecureTask(): Promise<Task<"image", "decentralized">> {
+  const task = await defaultTasks.cifar10.getTask();
+  return {
+    ...task,
+    trainingInformation: {
+      ...task.trainingInformation,
+      aggregation: {
+        strategy: "secure",
+        params: { maxShareValue: 100 },
+      },
+    },
+  };
+}
+
 describe("federated server aggregator", () => {
   it("builds a mean aggregator from the task", async () => {
     const task = await defaultTasks.titanic.getTask();
@@ -83,27 +97,31 @@ describe("federated server aggregator", () => {
     expect(await WeightsContainer.of([1]).equals(await aggregated)).to.be.true;
     expect(aggregator.round).to.equal(1);
   });
+});
 
-  it("rejects decentralized-only strategies outside decentralized scheme", async () => {
-    const task = await defaultTasks.cifar10.getTask();
-    const secureTask = {
-      ...task,
-      trainingInformation: {
-        ...task.trainingInformation,
-        aggregation: {
-          strategy: "secure" as const,
-          params: { maxShareValue: 100 },
-        },
-      },
-    };
+describe("getAggregator", () => {
+  it("rejects secure aggregation with a federated override", async () => {
+    const task = await getSecureTask();
 
-    expect(() => getAggregator(secureTask, { scheme: "federated" })).to.throw(
+    expect(() => getAggregator(task, { scheme: "federated" })).to.throw(
       /not supported for federated training/,
     );
-    expect(() => getAggregator(secureTask, { scheme: "local" })).to.throw(
-      /not supported for local training/,
-    );
   });
+
+  it.each([
+    { strategy: "byzantine", getTask: getByzantineTask },
+    { strategy: "secure", getTask: getSecureTask },
+  ])(
+    "uses mean for a local override on a $strategy task",
+    async ({ strategy, getTask }) => {
+      const task = await getTask();
+
+      expect(getAggregator(task, { scheme: "local" })).to.be.instanceOf(
+        MeanAggregator,
+      );
+      expect(task.trainingInformation.aggregation.strategy).to.equal(strategy);
+    },
+  );
 });
 
 describe("aggregation config parsing", () => {
@@ -125,25 +143,16 @@ describe("aggregation config parsing", () => {
       strategy: "secure",
       params: { maxShareValue: 100 },
     });
+  });
 
-    expect(
-      parseAggregationConfig("local", {
-        strategy: "mean",
-        params: undefined,
-      }),
-    ).to.deep.equal({
-      strategy: "mean",
-      params: undefined,
+  it("ignores the selected strategy and its parameters for local training", () => {
+    const config = Object.freeze({
+      strategy: "secure" as const,
+      params: { maxShareValue: 250 },
     });
 
-    expect(
-      parseAggregationConfig("local", {
-        strategy: "mean",
-        params: {},
-      }),
-    ).to.deep.equal({
+    expect(parseAggregationConfig("local", config)).to.deep.equal({
       strategy: "mean",
-      params: undefined,
     });
   });
 
@@ -156,7 +165,7 @@ describe("aggregation config parsing", () => {
     ).to.throw();
 
     expect(() =>
-      parseAggregationConfig("local", {
+      parseAggregationConfig("federated", {
         strategy: "mean",
         params: { clippingRadius: 1.0 },
       }),

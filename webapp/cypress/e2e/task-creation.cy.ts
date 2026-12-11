@@ -2,13 +2,29 @@ import { deserializeTaskFromJSON, type Task } from "@epfml/discojs";
 
 import * as tf from "@tensorflow/tfjs";
 
-it("submits with tabular task", () => {
+it("submits a tabular task without privacy after switching it off", () => {
   visitAndFillTabularTaskBasics("id", "simple");
 
   cy.get("select[name='trainingInformation.scheme']").select("federated");
+  cy.contains("label", "Differential privacy")
+    .find("input[type=checkbox]")
+    .check();
+  cy.get(
+    "input[name='trainingInformation.precommunication.privacy.epsilon']",
+  ).type("1");
+  cy.get(
+    "input[name='trainingInformation.precommunication.privacy.delta']",
+  ).type("0.00005");
+  cy.contains("label", "Differential privacy")
+    .find("input[type=checkbox]")
+    .uncheck();
   fillRemainingTabularFieldsAndSubmit();
 
   cy.wait("@posted")
+    .its("request.body.task.trainingInformation")
+    .should("not.have.property", "precommunication");
+
+  cy.get("@posted")
     .its("request.body.task")
     .then(deserializeTaskFromJSON)
     .should("deep.equal", {
@@ -225,7 +241,10 @@ for (const config of [
     for (const key of Object.keys(config.aggregation.params)) {
       cy.get(
         `input[name='trainingInformation.aggregation.params.${key}']`,
-      ).should("have.value", "");
+      ).type("2");
+      cy.get(
+        `input[name='trainingInformation.aggregation.params.${key}']`,
+      ).clear();
     }
 
     fillRemainingTabularFieldsAndSubmit();

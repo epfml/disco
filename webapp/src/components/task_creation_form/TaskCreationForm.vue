@@ -804,53 +804,38 @@ window.onbeforeunload = (event) => {
   event.preventDefault();
 };
 
-const { decentralized, federated, local } = TrainingInformation.networkToSchema;
+function normalizeAggregationParams(config: unknown) {
+  if (typeof config !== "object" || config === null || !("params" in config)) {
+    return config;
+  }
+  const { params } = config;
+  if (typeof params !== "object" || params === null || Array.isArray(params)) {
+    return config;
+  }
 
-function preprocessPrecommunication<T extends z.ZodType>(schema: T) {
-  return schema.transform((config) =>
-    differentialPrivacy.value ? config : undefined,
-  );
+  // A cleared number input counts as missing so the core schema applies its default.
+  const entries: [string, unknown][] = Object.entries(params);
+  return {
+    ...config,
+    params: Object.fromEntries(
+      entries.map(([name, value]) => [
+        name,
+        value === "" || Number.isNaN(value) ? undefined : value,
+      ]),
+    ),
+  };
 }
 
-function preprocessAggregation<T extends z.ZodType>(target: T) {
-  return z.preprocess((val) => {
-    if (typeof val !== "object" || val === null) return val;
-    const obj = val as { strategy?: unknown; params?: unknown };
-    if (obj.strategy === "mean" && obj.params === undefined) {
-      return { strategy: "mean" };
-    }
-    if (typeof obj.params === "object" && obj.params !== null) {
-      const cleanedParams = Object.fromEntries(
-        Object.entries(obj.params as Record<string, unknown>).map(([k, v]) => [
-          k,
-          v === "" || (typeof v === "number" && Number.isNaN(v))
-            ? undefined
-            : v,
-        ]),
-      );
-      return { ...obj, params: cleanedParams };
-    }
-    return val;
-  }, target);
-}
-
-const trainingInformationNetworks = z.union([
-  decentralized.extend({
-    aggregation: preprocessAggregation(decentralized.shape.aggregation),
-    precommunication: preprocessPrecommunication(
-      decentralized.shape.precommunication,
-    ),
-  }),
-  federated.extend({
-    aggregation: preprocessAggregation(federated.shape.aggregation),
-    precommunication: preprocessPrecommunication(
-      federated.shape.precommunication,
-    ),
-  }),
-  local.extend({
-    aggregation: preprocessAggregation(local.shape.aggregation),
-  }),
-]);
+const networkTrainingFormSchema = z.union(
+  Object.values(TrainingInformation.networkToSchema).map((schema) =>
+    schema.extend({
+      aggregation: z.preprocess(
+        normalizeAggregationParams,
+        schema.shape.aggregation,
+      ),
+    }),
+  ),
+);
 
 // from https://github.com/tensorflow/tfjs/blob/master/tfjs-core/src/optimizers/optimizer_constructors.ts
 const modelOptimizerNames = [
@@ -929,7 +914,7 @@ const schema = z
         ...Task.dataTypeToSchema.image.shape,
         ...TFJSModelSchema,
         trainingInformation: TrainingInformation.dataTypeToSchema.image.and(
-          trainingInformationNetworks,
+          networkTrainingFormSchema,
         ),
       }),
       z.object({
@@ -988,7 +973,7 @@ const schema = z
               ]),
             ),
           }))
-          .and(trainingInformationNetworks),
+          .and(networkTrainingFormSchema),
       }),
       z.object({
         ...Task.dataTypeToSchema.text.shape,
@@ -1008,7 +993,7 @@ const schema = z
               }
             }),
           })
-          .and(trainingInformationNetworks),
+          .and(networkTrainingFormSchema),
       }),
     ]),
   );
