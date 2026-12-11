@@ -2,13 +2,29 @@ import { deserializeTaskFromJSON, type Task } from "@epfml/discojs";
 
 import * as tf from "@tensorflow/tfjs";
 
-it("submits with tabular task", () => {
+it("submits a tabular task without privacy after switching it off", () => {
   visitAndFillTabularTaskBasics("id", "simple");
 
   cy.get("select[name='trainingInformation.scheme']").select("federated");
+  cy.contains("label", "Differential privacy")
+    .find("input[type=checkbox]")
+    .check();
+  cy.get(
+    "input[name='trainingInformation.precommunication.privacy.epsilon']",
+  ).type("1");
+  cy.get(
+    "input[name='trainingInformation.precommunication.privacy.delta']",
+  ).type("0.00005");
+  cy.contains("label", "Differential privacy")
+    .find("input[type=checkbox]")
+    .uncheck();
   fillRemainingTabularFieldsAndSubmit();
 
   cy.wait("@posted")
+    .its("request.body.task.trainingInformation")
+    .should("not.have.property", "precommunication");
+
+  cy.get("@posted")
     .its("request.body.task")
     .then(deserializeTaskFromJSON)
     .should("deep.equal", {
@@ -24,7 +40,7 @@ it("submits with tabular task", () => {
       },
       trainingInformation: {
         scheme: "federated",
-        aggregationStrategy: "mean",
+        aggregation: { strategy: "mean" },
         epochs: 10,
         batchSize: 5,
         roundDuration: 2,
@@ -38,62 +54,64 @@ it("submits with tabular task", () => {
     } satisfies Task<"tabular", "federated">);
 });
 
-for (const aggregation of [
+for (const config of [
   {
     scheme: "federated",
-    aggregationStrategy: "byzantine",
-    aggregationParams: { clippingRadius: 2.5, maxIterations: 3, beta: 0.8 },
+    aggregation: {
+      strategy: "byzantine",
+      params: { clippingRadius: 2.5, maxIterations: 3, beta: 0.8 },
+    },
   },
   {
     scheme: "decentralized",
-    aggregationStrategy: "secure",
-    aggregationParams: { maxShareValue: 250 },
+    aggregation: {
+      strategy: "secure",
+      params: { maxShareValue: 250 },
+    },
     maxConnectionRetry: 3,
     maxPeerConnectionTime: 60_000,
     maxModelSyncTime: 30_000,
   },
 ] as const) {
-  it(`submits with custom aggregation parameters (${aggregation.aggregationStrategy})`, () => {
+  it(`submits with custom aggregation parameters (${config.aggregation.strategy})`, () => {
     visitAndFillTabularTaskBasics("aggregation-task", "aggregation title");
 
     cy.get("select[name='trainingInformation.scheme']").select("decentralized");
-    cy.get("select[name='trainingInformation.aggregationStrategy']").select(
+    cy.get("select[name='trainingInformation.aggregation.strategy']").select(
       "secure",
     );
     cy.get("select[name='trainingInformation.scheme']").select("federated");
-    cy.get("select[name='trainingInformation.aggregationStrategy']").should(
+    cy.get("select[name='trainingInformation.aggregation.strategy']").should(
       "have.value",
       "mean",
     );
     cy.get(
-      "select[name='trainingInformation.aggregationStrategy'] option[value='secure']",
+      "select[name='trainingInformation.aggregation.strategy'] option[value='secure']",
     ).should("not.exist");
-    cy.get("select[name='trainingInformation.aggregationStrategy']").select(
+    cy.get("select[name='trainingInformation.aggregation.strategy']").select(
       "byzantine",
     );
     cy.get(
-      "input[name='trainingInformation.aggregationParams.clippingRadius']",
+      "input[name='trainingInformation.aggregation.params.clippingRadius']",
     ).type("2.5");
     cy.get("select[name='trainingInformation.scheme']").select("decentralized");
-    cy.get("select[name='trainingInformation.aggregationStrategy']").select(
+    cy.get("select[name='trainingInformation.aggregation.strategy']").select(
       "secure",
     );
     cy.get(
-      "input[name='trainingInformation.aggregationParams.maxShareValue']",
+      "input[name='trainingInformation.aggregation.params.maxShareValue']",
     ).type("250");
-    cy.get("select[name='trainingInformation.scheme']").select(
-      aggregation.scheme,
+    cy.get("select[name='trainingInformation.scheme']").select(config.scheme);
+    cy.get("select[name='trainingInformation.aggregation.strategy']").select(
+      config.aggregation.strategy,
     );
-    cy.get("select[name='trainingInformation.aggregationStrategy']").select(
-      aggregation.aggregationStrategy,
-    );
-    for (const [key, value] of Object.entries(aggregation.aggregationParams)) {
+    for (const [key, value] of Object.entries(config.aggregation.params)) {
       cy.get(
-        `input[name='trainingInformation.aggregationParams.${key}']`,
+        `input[name='trainingInformation.aggregation.params.${key}']`,
       ).clear();
-      cy.get(`input[name='trainingInformation.aggregationParams.${key}']`).type(
-        String(value),
-      );
+      cy.get(
+        `input[name='trainingInformation.aggregation.params.${key}']`,
+      ).type(String(value));
     }
 
     fillRemainingTabularFieldsAndSubmit();
@@ -113,7 +131,7 @@ for (const aggregation of [
           dataExample: [{ name: "name", data: "data" }],
         },
         trainingInformation: {
-          ...aggregation,
+          ...config,
           epochs: 10,
           batchSize: 5,
           roundDuration: 2,
@@ -128,38 +146,38 @@ for (const aggregation of [
   });
 }
 
-it("does not submit aggregationParams when switching from byzantine to mean", () => {
+it("does not submit aggregation.params when switching from byzantine to mean", () => {
   visitAndFillTabularTaskBasics(
     "aggregation-reset-task",
     "aggregation reset title",
   );
 
   cy.get("select[name='trainingInformation.scheme']").select("federated");
-  cy.get("select[name='trainingInformation.aggregationStrategy']").select(
+  cy.get("select[name='trainingInformation.aggregation.strategy']").select(
     "byzantine",
   );
   cy.get(
-    "input[name='trainingInformation.aggregationParams.clippingRadius']",
+    "input[name='trainingInformation.aggregation.params.clippingRadius']",
   ).type("2.5");
   cy.get(
-    "input[name='trainingInformation.aggregationParams.maxIterations']",
+    "input[name='trainingInformation.aggregation.params.maxIterations']",
   ).type("3");
-  cy.get("input[name='trainingInformation.aggregationParams.beta']").type(
+  cy.get("input[name='trainingInformation.aggregation.params.beta']").type(
     "0.8",
   );
 
-  cy.get("select[name='trainingInformation.aggregationStrategy']").select(
+  cy.get("select[name='trainingInformation.aggregation.strategy']").select(
     "mean",
   );
   cy.get(
-    "input[name='trainingInformation.aggregationParams.clippingRadius']",
+    "input[name='trainingInformation.aggregation.params.clippingRadius']",
   ).should("not.exist");
 
   fillRemainingTabularFieldsAndSubmit();
 
   cy.wait("@posted")
-    .its("request.body.task.trainingInformation")
-    .should("not.have.property", "aggregationParams");
+    .its("request.body.task.trainingInformation.aggregation")
+    .should("not.have.property", "params");
 
   cy.get("@posted")
     .its("request.body.task")
@@ -177,7 +195,7 @@ it("does not submit aggregationParams when switching from byzantine to mean", ()
       },
       trainingInformation: {
         scheme: "federated",
-        aggregationStrategy: "mean",
+        aggregation: { strategy: "mean" },
         epochs: 10,
         batchSize: 5,
         roundDuration: 2,
@@ -191,44 +209,49 @@ it("does not submit aggregationParams when switching from byzantine to mean", ()
     } satisfies Task<"tabular", "federated">);
 });
 
-for (const aggregation of [
+for (const config of [
   {
     scheme: "federated",
-    aggregationStrategy: "byzantine",
-    aggregationParams: { clippingRadius: 1.0, maxIterations: 1, beta: 0.9 },
+    aggregation: {
+      strategy: "byzantine",
+      params: { clippingRadius: 1.0, maxIterations: 1, beta: 0.9 },
+    },
   },
   {
     scheme: "decentralized",
-    aggregationStrategy: "secure",
-    aggregationParams: { maxShareValue: 100 },
+    aggregation: {
+      strategy: "secure",
+      params: { maxShareValue: 100 },
+    },
     maxConnectionRetry: 3,
     maxPeerConnectionTime: 60_000,
     maxModelSyncTime: 30_000,
   },
 ] as const) {
-  it(`falls back to default aggregation parameters (${aggregation.aggregationStrategy})`, () => {
+  it(`falls back to default aggregation parameters (${config.aggregation.strategy})`, () => {
     visitAndFillTabularTaskBasics(
       "aggregation-default-task",
       "aggregation default title",
     );
 
-    cy.get("select[name='trainingInformation.scheme']").select(
-      aggregation.scheme,
+    cy.get("select[name='trainingInformation.scheme']").select(config.scheme);
+    cy.get("select[name='trainingInformation.aggregation.strategy']").select(
+      config.aggregation.strategy,
     );
-    cy.get("select[name='trainingInformation.aggregationStrategy']").select(
-      aggregation.aggregationStrategy,
-    );
-    for (const key of Object.keys(aggregation.aggregationParams)) {
+    for (const key of Object.keys(config.aggregation.params)) {
       cy.get(
-        `input[name='trainingInformation.aggregationParams.${key}']`,
-      ).should("have.value", "");
+        `input[name='trainingInformation.aggregation.params.${key}']`,
+      ).type("2");
+      cy.get(
+        `input[name='trainingInformation.aggregation.params.${key}']`,
+      ).clear();
     }
 
     fillRemainingTabularFieldsAndSubmit();
 
     cy.wait("@posted")
-      .its("request.body.task.trainingInformation.aggregationParams")
-      .should("deep.equal", aggregation.aggregationParams);
+      .its("request.body.task.trainingInformation.aggregation.params")
+      .should("deep.equal", config.aggregation.params);
 
     cy.get("@posted")
       .its("request.body.task")
@@ -245,7 +268,7 @@ for (const aggregation of [
           dataExample: [{ name: "name", data: "data" }],
         },
         trainingInformation: {
-          ...aggregation,
+          ...config,
           epochs: 10,
           batchSize: 5,
           roundDuration: 2,

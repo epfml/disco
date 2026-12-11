@@ -1,6 +1,6 @@
 import type { DataType, Network } from "#types/index";
 import type { AggregationConfig, Task } from "#task/index";
-import { parseAggregationConfig } from "#task/index";
+import { TrainingInformation, parseAggregationConfig } from "#task/index";
 import type { Aggregator } from "#aggregator/aggregator";
 import type { MultiRoundAggregator } from "#aggregator/multiround";
 import { MeanAggregator } from "#aggregator/mean";
@@ -21,11 +21,8 @@ type AggregatorOptions = Partial<
 
 /**
  * Initializes an aggregator according to the task definition, the training scheme and the aggregator parameters.
- * Here is the ordered list of parameters used to define the aggregator and its default behavior:
- * task.trainingInformation.aggregationStrategy > options.scheme > task.trainingInformation.scheme
- *
- * If `task.trainingInformation.aggregationStrategy` is defined, we initialize the chosen aggregator with `options` parameter values.
- * Otherwise, we default to a MeanAggregator for both training schemes.
+ * The effective scheme is `options.scheme` or the task's scheme. Local training
+ * uses mean aggregation. Collaborative training uses the task's configured aggregator.
  *
  * For the MeanAggregator we rely on `options.scheme` and fallback on `task.trainingInformation.scheme` to infer default values.
  * Unless specified otherwise, for federated learning or local training the aggregator default to waiting
@@ -44,17 +41,13 @@ export function getAggregator(
   options: AggregatorOptions = {},
 ): Aggregator {
   const scheme = options.scheme ?? task.trainingInformation.scheme;
-  const aggregationConfig = parseAggregationConfig(task.trainingInformation);
+  const aggregationConfig = parseAggregationConfig(
+    scheme,
+    task.trainingInformation.aggregation,
+  );
 
-  if (aggregationConfig.aggregationStrategy === "secure") {
-    if (scheme !== "decentralized") {
-      throw new Error(
-        "secure aggregation is currently supported for decentralized only",
-      );
-    }
-    return new SecureAggregator(
-      aggregationConfig.aggregationParams.maxShareValue,
-    );
+  if (aggregationConfig.strategy === "secure") {
+    return new SecureAggregator(aggregationConfig.params.maxShareValue);
   }
 
   // If options are not specified, we default to expecting a contribution from all peers, so we set the threshold to 100%
@@ -86,7 +79,10 @@ export function getFederatedServerAggregator(
   task: Task<DataType, "federated">,
   options: Partial<MultiRoundOptions> = {},
 ): MultiRoundAggregator {
-  const aggregationConfig = parseAggregationConfig(task.trainingInformation);
+  const aggregationConfig =
+    TrainingInformation.networkToSchema.federated.shape.aggregation.parse(
+      task.trainingInformation.aggregation,
+    );
 
   return getMultiRoundAggregator(aggregationConfig, {
     roundCutOff: 0,
@@ -102,10 +98,9 @@ function getMultiRoundAggregator(
 ): MultiRoundAggregator {
   const { roundCutOff, threshold, thresholdType } = options;
 
-  switch (aggregationConfig.aggregationStrategy) {
+  switch (aggregationConfig.strategy) {
     case "byzantine": {
-      const { clippingRadius, maxIterations, beta } =
-        aggregationConfig.aggregationParams;
+      const { clippingRadius, maxIterations, beta } = aggregationConfig.params;
 
       return new ByzantineRobustAggregator(
         roundCutOff,
