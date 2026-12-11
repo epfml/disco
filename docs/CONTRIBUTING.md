@@ -36,6 +36,14 @@ There are many ways to use Disco.js: from a browser, a CLI, by importing `discoj
 
 ## Contributing in practice
 
+### LLM usage policy
+
+We are still experimenting with LLM-assisted programming and figuring out how to best use it. Until then we limit our LLM usage policy to a single rule:
+
+- Systematically disclose when and how you use AI in your contributions.
+
+Nevertheless, note AI-written code and textual descriptions are often more unpleasant for reviewers and future contributors to read that human-written text. For this reason "vibe-coding" contributions is highly discouraged.
+
 ### Running TypeScript
 
 As a contributor, you will certainly end up having to run TypeScript scripts. A practical way to do so is to use `ts-node`:

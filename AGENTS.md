@@ -72,3 +72,7 @@ If you change behaviour, commands, environment variables, CI or protocols, updat
 | [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)       | Releases and Google Cloud deployment                                   |
 | [server/README.md](./server/README.md)           | Server HTTP API and deployment                                         |
 | [cli/README.md](./cli/README.md)                 | CLI arguments, adding tasks, benchmarking                              |
+
+## GitHub
+
+Follow the PR and issue templates in `.github` unless asked otherwise. In particular, disclose and describe AI usage to help reviewers.
