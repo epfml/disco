@@ -4,7 +4,7 @@ import { List } from "immutable";
 import type { Model } from "#models/index";
 import type { DataFormat, DataType, Network } from "#types/index";
 import type { Batched, Dataset } from "#dataset/index";
-import type { Task } from "#task/index";
+import type { PrivacyConfig, Task } from "#task/index";
 
 import type { BatchLogs, EpochLogs, ValidationMetrics } from "#models/index";
 import { WeightsContainer } from "#weights/index";
@@ -37,15 +37,6 @@ function appendWeightHistory(
     return hist.set(i, arr.push(t));
   }, weightNormHistory);
 }
-
-type PrivacyConfig = NonNullable<
-  NonNullable<
-    Task<
-      DataType,
-      "decentralized" | "federated"
-    >["trainingInformation"]["precommunication"]
-  >["privacy"]
->;
 
 /** Train a model and exchange with others **/
 export class Trainer<D extends DataType, N extends Network> {
@@ -473,15 +464,13 @@ async function applyOptimalPrivacy(
   weightNormHistory: WeightNormHistory,
   totalRound: number,
 ): Promise<WeightsContainer> {
-  const dpDefaultRadius = dpOptions.clippingRadius; // options.dpDefaultClippingRadius should be a number
-
   // Divide privacy budget across all rounds (conservative composition)
   const delta = dpOptions.delta / totalRound;
   const epsilon = dpOptions.epsilon / totalRound;
 
   const dpClippingRadius = privacy.getClippingRadius(
     weightNormHistory,
-    dpDefaultRadius,
+    dpOptions.clippingRadius,
   );
 
   const sigmas = dpClippingRadius.map(

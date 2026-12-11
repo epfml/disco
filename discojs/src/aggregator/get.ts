@@ -21,8 +21,8 @@ type AggregatorOptions = Partial<
 
 /**
  * Initializes an aggregator according to the task definition, the training scheme and the aggregator parameters.
- * The task selects the aggregator, which must be supported by the effective scheme
- * (`options.scheme` if present, otherwise the task's scheme).
+ * The effective scheme is `options.scheme` or the task's scheme. Local training
+ * uses mean aggregation. Collaborative training uses the task's configured aggregator.
  *
  * For the MeanAggregator we rely on `options.scheme` and fallback on `task.trainingInformation.scheme` to infer default values.
  * Unless specified otherwise, for federated learning or local training the aggregator default to waiting

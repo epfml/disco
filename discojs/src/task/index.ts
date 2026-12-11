@@ -8,6 +8,7 @@ export {
 export type {
   AggregationConfig,
   AggregationStrategy,
+  PrivacyConfig,
 } from "./training_information.js";
 
 export { pushTask, fetchTasks } from "./task_handler.js";

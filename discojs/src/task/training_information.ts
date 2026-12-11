@@ -12,6 +12,8 @@ const privacyConfigSchema = z.strictObject({
   delta: z.number().gt(0).lt(1),
 });
 
+export type PrivacyConfig = z.infer<typeof privacyConfigSchema>;
+
 const precommunicationConfigSchema = z
   .strictObject({
     // reduce training accuracy and improve privacy
@@ -184,17 +186,23 @@ export function aggregationStrategiesFor(
   ]);
 }
 
-/** Validates the configuration for the given scheme and resolves parameter defaults. */
+/**
+ * Resolves aggregation for a training session. Local sessions always use mean
+ * aggregation. Collaborative sessions validate the supplied config and apply defaults.
+ */
 export function parseAggregationConfig(
   scheme: Network,
   config: { strategy: AggregationStrategy; params?: unknown },
 ): AggregationConfig {
+  const schema = TrainingInformation.networkToSchema[scheme].shape.aggregation;
+  if (scheme === "local") {
+    return schema.parse({ strategy: "mean" });
+  }
+
   if (!aggregationStrategiesFor(scheme).includes(config.strategy)) {
     throw new Error(
       `${config.strategy} aggregation is not supported for ${scheme} training`,
     );
   }
-  return TrainingInformation.networkToSchema[scheme].shape.aggregation.parse(
-    config,
-  );
+  return schema.parse(config);
 }
