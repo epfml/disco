@@ -11,17 +11,21 @@ import type {
 import {
   defaultTasks,
   GPT,
-  aggregationConfigSchema,
-  DECENTRALIZED_AGGREGATION_STRATEGIES,
+  TrainingInformation,
+  aggregationStrategiesFor,
+  parseAggregationConfig,
 } from "@epfml/discojs";
 
-const aggregationStrategies = new Set<AggregationStrategy>(
-  DECENTRALIZED_AGGREGATION_STRATEGIES,
+const aggregationStrategies = ImmutableSet<AggregationStrategy>(
+  Object.values(TrainingInformation.networkToSchema).flatMap((schema) =>
+    aggregationStrategiesFor(schema.shape.scheme.value),
+  ),
 );
 
 function parseAggregator(raw: string): AggregationStrategy {
-  if (aggregationStrategies.has(raw as AggregationStrategy)) {
-    return raw as AggregationStrategy;
+  const strategy = aggregationStrategies.find((strategy) => strategy === raw);
+  if (strategy !== undefined) {
+    return strategy;
   }
   throw new Error(`Aggregator ${raw} is not supported.`);
 }
@@ -288,8 +292,8 @@ const unsafeArgs = parse<BenchmarkUnsafeArguments>(
     // Aggregator
     aggregator: {
       type: parseAggregator,
-      typeLabel: "mean|byzantine|secure",
-      description: 'Type of weight aggregator ("mean", "byzantine", "secure")',
+      typeLabel: aggregationStrategies.join("|"),
+      description: "Type of weight aggregator",
       defaultValue: "mean",
     },
 
@@ -371,35 +375,20 @@ const {
 } = unsafeArgs;
 
 const baseTask = await provider.getTask();
-if (baseTask.trainingInformation.scheme === "local") {
-  if (cliAggregator !== "mean") {
-    throw new Error(
-      `${cliAggregator} aggregator is not supported for local training`,
-    );
-  }
-} else if (
-  cliAggregator === "secure" &&
-  baseTask.trainingInformation.scheme !== "decentralized"
-) {
-  throw new Error(
-    "Secure aggregation is only supported for decentralized learning",
-  );
-}
 
 // Preserve task defaults for the same strategy when CLI omits or partially overrides params
 const existingParams =
-  baseTask.trainingInformation.scheme !== "local" &&
-  baseTask.trainingInformation.aggregationStrategy === cliAggregator
-    ? baseTask.trainingInformation.aggregationParams
+  baseTask.trainingInformation.aggregation.strategy === cliAggregator
+    ? baseTask.trainingInformation.aggregation.params
     : undefined;
 
-const aggregationConfig = aggregationConfigSchema.parse({
-  aggregationStrategy: cliAggregator,
-  aggregationParams:
-    existingParams !== undefined || cliAggregatorParams !== undefined
-      ? { ...existingParams, ...cliAggregatorParams }
-      : undefined,
-});
+const aggregationConfig = parseAggregationConfig(
+  baseTask.trainingInformation.scheme,
+  {
+    strategy: cliAggregator,
+    params: { ...existingParams, ...cliAggregatorParams },
+  },
+);
 
 export const args: BenchmarkArguments = {
   ...restUnsafeArgs,
@@ -454,7 +443,10 @@ export const args: BenchmarkArguments = {
         task.trainingInformation.learningRate = unsafeArgs.learningRate;
       }
 
-      Object.assign(task.trainingInformation, aggregationConfig);
+      task.trainingInformation.aggregation = parseAggregationConfig(
+        task.trainingInformation.scheme,
+        aggregationConfig,
+      );
 
       // For DP
       const { dpDefaultClippingRadius, epsilon, delta } = unsafeArgs;
@@ -472,11 +464,13 @@ export const args: BenchmarkArguments = {
           : 1;
 
         // for the case where privacy parameters are not defined in the default tasks
-        task.trainingInformation.privacy ??= {};
-        task.trainingInformation.privacy.differentialPrivacy = {
-          clippingRadius: defaultRadius,
-          epsilon: epsilon,
-          delta: delta,
+        task.trainingInformation.precommunication = {
+          ...task.trainingInformation.precommunication,
+          privacy: {
+            clippingRadius: defaultRadius,
+            epsilon: epsilon,
+            delta: delta,
+          },
         };
       }
 

@@ -397,27 +397,17 @@
             <FormLabel label="Type of aggregation" type="required">
               <FormField
                 v-model="aggregationStrategy"
-                name="trainingInformation.aggregationStrategy"
+                name="trainingInformation.aggregation.strategy"
                 as="select"
-                :disabled="scheme == 'local'"
+                :disabled="aggregationStrategies.length === 1"
               >
-                <!-- Federated supports mean & byzantine -->
-                <option v-if="scheme === 'federated'" value="mean">Mean</option>
-                <option v-if="scheme === 'federated'" value="byzantine">
-                  Byzantine
+                <option
+                  v-for="strategy in aggregationStrategies"
+                  :key="strategy"
+                  :value="strategy"
+                >
+                  {{ strategy.charAt(0).toUpperCase() + strategy.slice(1) }}
                 </option>
-                <!-- Decentralized supports mean, byzantine & secure -->
-                <option v-if="scheme === 'decentralized'" value="mean">
-                  Mean
-                </option>
-                <option v-if="scheme === 'decentralized'" value="byzantine">
-                  Byzantine
-                </option>
-                <option v-if="scheme === 'decentralized'" value="secure">
-                  Secure
-                </option>
-                <!-- Local supports only mean -->
-                <option v-if="scheme === 'local'" value="mean">Mean</option>
               </FormField>
 
               <!-- Secure Aggregator Parameters -->
@@ -426,7 +416,7 @@
                 label="Maximum absolute value over all the weights"
               >
                 <FormField
-                  name="trainingInformation.aggregationParams.maxShareValue"
+                  name="trainingInformation.aggregation.params.maxShareValue"
                   placeholder="100"
                   as="input"
                   type="number"
@@ -441,7 +431,7 @@
               >
                 <FormLabel label="Clipping radius (λ) for Centered Clipping">
                   <FormField
-                    name="trainingInformation.aggregationParams.clippingRadius"
+                    name="trainingInformation.aggregation.params.clippingRadius"
                     placeholder="1.0"
                     as="input"
                     type="number"
@@ -452,7 +442,7 @@
 
                 <FormLabel label="Max Centered Clipping iterations (L)">
                   <FormField
-                    name="trainingInformation.aggregationParams.maxIterations"
+                    name="trainingInformation.aggregation.params.maxIterations"
                     placeholder="1"
                     as="input"
                     type="number"
@@ -464,7 +454,7 @@
                   label="Momentum coefficient (β) to smooth the aggregation over multiple rounds"
                 >
                   <FormField
-                    name="trainingInformation.aggregationParams.beta"
+                    name="trainingInformation.aggregation.params.beta"
                     placeholder="0.9"
                     as="input"
                     type="number"
@@ -571,7 +561,7 @@
                   type="required"
                 >
                   <FormField
-                    name="trainingInformation.privacy.differentialPrivacy.epsilon"
+                    name="trainingInformation.precommunication.privacy.epsilon"
                     placeholder="1"
                     as="input"
                     type="number"
@@ -582,7 +572,7 @@
                   type="required"
                 >
                   <FormField
-                    name="trainingInformation.privacy.differentialPrivacy.delta"
+                    name="trainingInformation.precommunication.privacy.delta"
                     placeholder="0.00005"
                     as="input"
                     type="number"
@@ -592,7 +582,7 @@
                   label="Default clipping norm (default: 1): Initial limit on weight update size for differential privacy"
                 >
                   <FormField
-                    name="trainingInformation.privacy.differentialPrivacy.clippingRadius"
+                    name="trainingInformation.precommunication.privacy.clippingRadius"
                     placeholder="1"
                     as="input"
                     type="number"
@@ -735,7 +725,7 @@ import createDebug from "debug";
 import { isSet as isImmutableSet } from "immutable";
 import { storeToRefs } from "pinia";
 import { FieldArray, Form } from "vee-validate";
-import { ref, useTemplateRef, watch } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import * as z from "zod";
 
@@ -747,9 +737,7 @@ import {
   Task,
   Tokenizer,
   TrainingInformation,
-  aggregationConfigSchema,
-  FEDERATED_AGGREGATION_STRATEGIES,
-  DECENTRALIZED_AGGREGATION_STRATEGIES,
+  aggregationStrategiesFor,
   type AggregationStrategy,
   type DataType,
   type Network,
@@ -774,6 +762,9 @@ const { tasks } = storeToRefs(useTasksStore());
 
 const dataType = ref<DataType>("image");
 const scheme = ref<Network>("federated");
+const aggregationStrategies = computed(() =>
+  aggregationStrategiesFor(scheme.value),
+);
 const aggregationStrategy = ref<AggregationStrategy>("mean");
 const differentialPrivacy = ref(false);
 
@@ -793,24 +784,18 @@ watch([dataType, form], ([dataType, form]) => {
   }
 });
 
-watch([scheme, form], ([scheme, form]) => {
+watch([aggregationStrategies, form], ([strategies, form]) => {
   if (form === null) return;
 
-  if (scheme === "local") {
-    form.setFieldValue("trainingInformation.aggregationStrategy", "mean");
-  } else if (
-    scheme === "federated" &&
-    !(
-      FEDERATED_AGGREGATION_STRATEGIES as readonly AggregationStrategy[]
-    ).includes(aggregationStrategy.value)
-  ) {
-    form.setFieldValue("trainingInformation.aggregationStrategy", "mean");
+  if (!strategies.includes(aggregationStrategy.value)) {
+    form.setFieldValue("trainingInformation.aggregation.strategy", "mean");
+    form.setFieldValue("trainingInformation.aggregation.params", undefined);
   }
 });
 
 watch(aggregationStrategy, () => {
   if (form.value === null) return;
-  form.value.setFieldValue("trainingInformation.aggregationParams", undefined);
+  form.value.setFieldValue("trainingInformation.aggregation.params", undefined);
 });
 
 // warn user on page content loss
@@ -819,83 +804,51 @@ window.onbeforeunload = (event) => {
   event.preventDefault();
 };
 
-const privacySchema = z.object({
-  differentialPrivacy: z
-    .object({
-      // optional on input, default value is 1 when missing
-      clippingRadius: z.number().positive().default(1),
-      // privacy budget epsilon
-      epsilon: z.number().positive(),
-      // DP delta is a small probability
-      delta: z.number().gt(0).lt(1),
-    })
-    .transform((arg) => {
-      if (!differentialPrivacy.value) return undefined;
+const { decentralized, federated, local } = TrainingInformation.networkToSchema;
 
-      return arg;
-    })
-    .optional(),
-});
-
-const nonLocalNetworkSchema = z
-  .object({
-    privacy: privacySchema
-      .optional()
-      .transform((o) => (o?.differentialPrivacy === undefined ? undefined : o)),
-    minNbOfParticipants: z.number().positive().int(),
-  })
-  .and(
-    z.preprocess((val) => {
-      if (
-        typeof val === "object" &&
-        val !== null &&
-        "aggregationParams" in val &&
-        typeof val.aggregationParams === "object" &&
-        val.aggregationParams !== null
-      ) {
-        const cleanedParams = Object.fromEntries(
-          Object.entries(val.aggregationParams as Record<string, unknown>).map(
-            ([k, v]) => [
-              k,
-              v === "" || (typeof v === "number" && Number.isNaN(v))
-                ? undefined
-                : v,
-            ],
-          ),
-        );
-        return { ...val, aggregationParams: cleanedParams };
-      }
-      return val;
-    }, aggregationConfigSchema),
+function preprocessPrecommunication<T extends z.ZodType>(schema: T) {
+  return schema.transform((config) =>
+    differentialPrivacy.value ? config : undefined,
   );
+}
+
+function preprocessAggregation<T extends z.ZodType>(target: T) {
+  return z.preprocess((val) => {
+    if (typeof val !== "object" || val === null) return val;
+    const obj = val as { strategy?: unknown; params?: unknown };
+    if (obj.strategy === "mean" && obj.params === undefined) {
+      return { strategy: "mean" };
+    }
+    if (typeof obj.params === "object" && obj.params !== null) {
+      const cleanedParams = Object.fromEntries(
+        Object.entries(obj.params as Record<string, unknown>).map(([k, v]) => [
+          k,
+          v === "" || (typeof v === "number" && Number.isNaN(v))
+            ? undefined
+            : v,
+        ]),
+      );
+      return { ...obj, params: cleanedParams };
+    }
+    return val;
+  }, target);
+}
 
 const trainingInformationNetworks = z.union([
-  z
-    .object({
-      scheme: z.literal("decentralized"),
-      aggregationStrategy: z.enum(DECENTRALIZED_AGGREGATION_STRATEGIES),
-
-      // Maximum number of retries for connection failures
-      maxConnectionRetry: z.number().nonnegative().int().default(3),
-
-      // Maximum time for waiting peer connection
-      maxPeerConnectionTime: z.number().nonnegative().int().default(60_000),
-
-      // Maximum time for waiting for the latest model syncing
-      // (used when new client joins in the middle of the training)
-      maxModelSyncTime: z.number().nonnegative().int().default(30_000),
-    })
-    .and(nonLocalNetworkSchema),
-  z
-    .object({
-      scheme: z.literal("federated"),
-      aggregationStrategy: z.enum(FEDERATED_AGGREGATION_STRATEGIES),
-    })
-    .and(nonLocalNetworkSchema),
-  z.object({
-    scheme: z.literal("local"),
-    aggregationStrategy: z.literal("mean"),
-    aggregationParams: z.undefined().optional(),
+  decentralized.extend({
+    aggregation: preprocessAggregation(decentralized.shape.aggregation),
+    precommunication: preprocessPrecommunication(
+      decentralized.shape.precommunication,
+    ),
+  }),
+  federated.extend({
+    aggregation: preprocessAggregation(federated.shape.aggregation),
+    precommunication: preprocessPrecommunication(
+      federated.shape.precommunication,
+    ),
+  }),
+  local.extend({
+    aggregation: preprocessAggregation(local.shape.aggregation),
   }),
 ]);
 

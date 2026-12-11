@@ -27,7 +27,7 @@ export const goldfish: TaskProvider<"text", "federated"> = {
       },
       trainingInformation: {
         scheme: "federated",
-        aggregationStrategy: "mean",
+        aggregation: { strategy: "mean" },
         minNbOfParticipants: 2,
         epochs: 1,
         validationSplit: 0.1,
