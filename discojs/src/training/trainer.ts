@@ -44,7 +44,8 @@ class RoundHookContext<D extends DataType>
     public readonly model: Model<D>,
     public readonly clientRound: number,
     public readonly sessionRound: number,
-    public readonly totalClientRounds: number,
+    /** Resolves the planned round count shared by all rounds of this training run. */
+    public readonly getTotalClientRounds: () => Promise<number>,
   ) {}
 
   get epoch(): number | undefined {
@@ -272,6 +273,7 @@ export class Trainer<D extends DataType, N extends Network> {
     void
   > {
     const totalClientRounds = Math.trunc(this.#epochs / this.#roundDuration);
+    const getTotalClientRounds = () => Promise.resolve(totalClientRounds);
 
     debug("Run rounds");
 
@@ -280,7 +282,7 @@ export class Trainer<D extends DataType, N extends Network> {
 
       const roundGen = this.#executeRound(
         round,
-        totalClientRounds,
+        getTotalClientRounds,
         validationDataset,
         (preAggregationValidationDataset) =>
           Range(0, this.#roundDuration).map(
@@ -313,18 +315,15 @@ export class Trainer<D extends DataType, N extends Network> {
       throw new Error("roundIterations was not set");
     const roundIterations = this.#roundIterations;
 
-    const needsTotalRounds =
-      this.#trainingHooks.some((h) => h.needsTotalClientRounds === true) ||
-      this.#communicationTransforms.some(
-        (t) => t.needsTotalClientRounds === true,
-      );
-    // Only scan the full dataset when a hook or transform declares it needs totalClientRounds.
-    const totalClientRounds = needsTotalRounds
-      ? Math.max(
-          1,
-          Math.ceil((await dataset.size()) / roundIterations) * this.#epochs,
-        )
-      : Number.MAX_SAFE_INTEGER;
+    /* Cache the number of rounds when requested, to avoid iterating multiple times the whole dataset */
+    let totalClientRounds: Promise<number> | undefined;
+    const getTotalClientRounds = () =>
+      ( /** Assign only if not yet cached */
+        totalClientRounds ??= dataset
+        .size()
+        .then((size) =>
+          Math.max(1, Math.ceil(size / roundIterations) * this.#epochs),
+        ));
 
     let round = 0;
     for (let epoch = 0; epoch < this.#epochs; epoch++) {
@@ -352,7 +351,7 @@ export class Trainer<D extends DataType, N extends Network> {
 
         const roundGen = this.#executeRound(
           round,
-          totalClientRounds,
+          getTotalClientRounds,
           validationDataset,
           (preAggregationValidationDataset) => {
             const model = this.model as unknown as IterationTrainableTextModel;
@@ -397,7 +396,7 @@ export class Trainer<D extends DataType, N extends Network> {
    */
   async *#executeRound(
     clientRound: number,
-    totalClientRounds: number,
+    getTotalClientRounds: () => Promise<number>,
     validationDataset: Dataset<Batched<DataFormat.ModelEncoded[D]>> | undefined,
     createEpochStarters: (
       preAggregationValidationDataset:
@@ -421,7 +420,7 @@ export class Trainer<D extends DataType, N extends Network> {
       this.model,
       clientRound,
       this.#client.aggregator.round,
-      totalClientRounds,
+      getTotalClientRounds,
     );
     let epochsLogs = List<EpochLogs>();
 

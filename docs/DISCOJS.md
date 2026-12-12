@@ -46,6 +46,8 @@ The `Trainer` class is instantiated by client nodes and contains all the code re
 
 A round is measured in epochs, so if we say, "share weights every round" and the `roundDuration` is 5, it means that weights are shared every 5 epochs.
 
+GPT tasks can also set `roundIterations` to share weights after a fixed number of batches. In this mode, the first call to `HookContext.getTotalClientRounds()` scans the prepared training dataset. The trainer caches the count for the rest of the run. The differential privacy transform uses this count to divide the privacy budget across rounds.
+
 The trainer does not handle any communication with the server or other clients, it only trains the model and calls the client's `onRoundBeginCommunication` and `onRoundEndCommunication` methods respectively at the beginning and the end of each round.
 
 The `stopTraining` method ends the training process. It does not interrupt the current round in progress but no further round begins.

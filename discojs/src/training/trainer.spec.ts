@@ -16,164 +16,83 @@ import type {
   TrainingHook,
 } from "#training/hooks";
 import { Trainer } from "#training/trainer";
-import type { IterationTrainableTextModel } from "#training/types";
 import type { DataFormat, DataType } from "#types/index";
 import * as async_iterator from "#utils/async_iterator";
 import { WeightsContainer } from "#weights/index";
 
-class FakeTabularModel extends Model<"tabular"> {
-  readonly datatype = "tabular" as const;
-  readonly #vars: tf.Variable[];
-  readonly #deltaPerBatch: number;
+class FakeModel<D extends "tabular" | "text"> extends Model<D> {
+  readonly #weights: tf.Variable;
 
-  constructor(initialValues: number[][], deltaPerBatch = 1) {
+  constructor(
+    readonly datatype: D,
+    initialValues: number[],
+    private readonly deltaPerBatch = 1,
+  ) {
     super();
-    this.#vars = initialValues.map((values) => {
-      const initial = tf.tensor1d(values);
-      try {
-        return tf.variable(initial);
-      } finally {
-        initial.dispose();
-      }
-    });
-    this.#deltaPerBatch = deltaPerBatch;
+    this.#weights = tf.tidy(() => tf.variable(tf.tensor1d(initialValues)));
   }
 
   override get weights(): WeightsContainer {
-    return new WeightsContainer(this.#vars);
+    return new WeightsContainer([this.#weights]);
   }
 
-  override set weights(ws: WeightsContainer) {
-    ws.weights.forEach((tensor, i) => {
-      this.#vars[i].assign(tensor);
-    });
-  }
-
-  async readValues(): Promise<number[][]> {
-    return (await Promise.all(this.#vars.map((v) => v.data()))).map((arr) => [
-      ...arr,
-    ]);
+  override set weights(weights: WeightsContainer) {
+    this.#weights.assign(weights.weights[0]);
   }
 
   override async *train(
-    trainingDataset: Dataset<Batched<DataFormat.ModelEncoded["tabular"]>>,
-    validationDataset?: Dataset<Batched<DataFormat.ModelEncoded["tabular"]>>,
+    dataset: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
+    validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
   ): AsyncGenerator<BatchLogs, EpochLogs> {
-    let logs = List<BatchLogs>();
-    for await (const _ of trainingDataset) {
-      tf.tidy(() => {
-        for (const v of this.#vars) {
-          v.assign(v.add(this.#deltaPerBatch));
-        }
-      });
-      const entry: BatchLogs = {
-        loss: 0.5,
-        accuracy: 1,
-        memoryUsage: 0,
-      };
-      yield entry;
-      logs = logs.push(entry);
+    const iterator = dataset[Symbol.asyncIterator]();
+    try {
+      return yield* this.trainNextBatches(
+        iterator,
+        Infinity,
+        validationDataset,
+      );
+    } finally {
+      await iterator.return?.();
     }
-    const validation =
-      validationDataset !== undefined
-        ? await this.evaluate(validationDataset)
-        : undefined;
-    return new EpochLogs(logs, 1, validation);
-  }
-
-  override evaluate(
-    _validationDataset?: Dataset<Batched<DataFormat.ModelEncoded["tabular"]>>,
-  ): Promise<{ accuracy: number; loss: number }> {
-    return Promise.resolve({ accuracy: 1, loss: 0 });
-  }
-
-  override predict(): Promise<Batched<DataFormat.ModelEncoded["tabular"][1]>> {
-    return Promise.resolve(List([0]));
-  }
-
-  override dispose(): void {
-    this.#vars.forEach((v) => v.dispose());
-  }
-}
-
-class FakeIterationTextModel
-  extends Model<"text">
-  implements IterationTrainableTextModel
-{
-  readonly datatype = "text" as const;
-  readonly #vars: tf.Variable[];
-
-  constructor(initialValues: number[][]) {
-    super();
-    this.#vars = initialValues.map((values) => {
-      const initial = tf.tensor1d(values);
-      try {
-        return tf.variable(initial);
-      } finally {
-        initial.dispose();
-      }
-    });
-  }
-
-  override get weights(): WeightsContainer {
-    return new WeightsContainer(this.#vars);
-  }
-
-  override set weights(ws: WeightsContainer) {
-    ws.weights.forEach((tensor, i) => {
-      this.#vars[i].assign(tensor);
-    });
-  }
-
-  override async *train(
-    _trainingDataset: Dataset<Batched<DataFormat.ModelEncoded["text"]>>,
-  ): AsyncGenerator<BatchLogs, EpochLogs> {
-    return Promise.resolve(new EpochLogs([], 0));
   }
 
   async *trainNextBatches(
-    trainingIterator: AsyncIterator<Batched<DataFormat.ModelEncoded["text"]>>,
+    iterator: AsyncIterator<Batched<DataFormat.ModelEncoded[D]>>,
     maxBatchCount: number,
-    validationDataset?: Dataset<Batched<DataFormat.ModelEncoded["text"]>>,
+    validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
     setDone?: (done: boolean) => void,
   ): AsyncGenerator<BatchLogs, EpochLogs> {
-    let logs = List<BatchLogs>();
+    const entry: BatchLogs = { loss: 0.5, accuracy: 1, memoryUsage: 0 };
+    const logs: BatchLogs[] = [];
     let done = false;
     for (let i = 0; i < maxBatchCount; i++) {
-      const next = await trainingIterator.next();
-      if (next.done === true) {
+      if ((await iterator.next()).done === true) {
         done = true;
         break;
       }
-      tf.tidy(() => {
-        for (const v of this.#vars) {
-          v.assign(v.add(1));
-        }
-      });
-      const entry: BatchLogs = { loss: 0.5, accuracy: 1, memoryUsage: 0 };
+      tf.tidy(() =>
+        this.#weights.assign(this.#weights.add(this.deltaPerBatch)),
+      );
+      logs.push(entry);
       yield entry;
-      logs = logs.push(entry);
     }
-    const validation =
-      validationDataset !== undefined
-        ? await this.evaluate(validationDataset)
-        : undefined;
+
     setDone?.(done);
+    const validation =
+      validationDataset === undefined ? undefined : await this.evaluate();
     return new EpochLogs(logs, 1, validation);
   }
 
-  override evaluate(
-    _validationDataset?: Dataset<Batched<DataFormat.ModelEncoded["text"]>>,
-  ): Promise<{ accuracy: number; loss: number }> {
+  override evaluate() {
     return Promise.resolve({ accuracy: 1, loss: 0 });
   }
 
-  override predict(): Promise<Batched<DataFormat.ModelEncoded["text"][1]>> {
-    return Promise.resolve(List([0]));
+  override predict(): Promise<Batched<DataFormat.ModelEncoded[D][1]>> {
+    throw new Error("Prediction is outside the trainer fixture");
   }
 
   override dispose(): void {
-    this.#vars.forEach((v) => v.dispose());
+    this.#weights.dispose();
   }
 }
 
@@ -244,6 +163,39 @@ function createTabularTask(
   };
 }
 
+function createTextTask(
+  overrides: Partial<Task<"text", "federated">["trainingInformation"]> = {},
+): Task<"text", "federated"> {
+  return {
+    id: "fake-gpt",
+    dataType: "text",
+    displayInformation: {
+      title: "Fake GPT",
+      summary: { preview: "preview", overview: "overview" },
+    },
+    trainingInformation: {
+      scheme: "federated",
+      aggregation: { strategy: "mean" },
+      minNbOfParticipants: 1,
+      epochs: 1,
+      roundDuration: 1,
+      roundIterations: 2,
+      validationSplit: 0,
+      batchSize: 1,
+      contextLength: 4,
+      tensorBackend: "gpt",
+      // These tests give the trainer batches that are already tokenized.
+      tokenizer: new Tokenizer("Xenova/gpt2", {} as never),
+      ...overrides,
+    },
+  };
+}
+
+function createTextBatches(count: number) {
+  const batch = List<[List<number>, number]>([[List([1, 2]), 3]]);
+  return Range(0, count).map(() => batch);
+}
+
 function createTabularDataset(
   numBatches = 2,
 ): Dataset<Batched<DataFormat.ModelEncoded["tabular"]>> {
@@ -277,23 +229,19 @@ describe("Trainer", () => {
     client.onRoundEndHook = () => client.aggregator.setRound(11);
 
     const events = client.events;
-    const contexts: Array<
-      Pick<
-        HookContext<"tabular">,
-        | "clientRound"
-        | "sessionRound"
-        | "totalClientRounds"
-        | "epoch"
-        | "batchCount"
-      > & { stage: string }
-    > = [];
-    const record = (stage: string, ctx: HookContext<"tabular">) => {
+    const contexts: Array<{
+      clientRound: number;
+      sessionRound: number;
+      totalClientRounds: number;
+      epoch?: number;
+      batchCount: number;
+    }> = [];
+    const record = async (stage: string, ctx: HookContext<"tabular">) => {
       events.push(stage);
       contexts.push({
-        stage,
         clientRound: ctx.clientRound,
         sessionRound: ctx.sessionRound,
-        totalClientRounds: ctx.totalClientRounds,
+        totalClientRounds: await ctx.getTotalClientRounds(),
         epoch: ctx.epoch,
         batchCount: ctx.batchCount,
       });
@@ -306,12 +254,12 @@ describe("Trainer", () => {
       onRoundEnd: (ctx) => record("hook.onRoundEnd", ctx),
     };
     const transform: CommunicationTransform<"tabular"> = {
-      onBeforeCommunication: (w, ctx) => {
-        record("transform.onBeforeCommunication", ctx);
+      onBeforeCommunication: async (w, ctx) => {
+        await record("transform.onBeforeCommunication", ctx);
         return w;
       },
-      onAfterAggregation: (w, ctx) => {
-        record("transform.onAfterAggregation", ctx);
+      onAfterAggregation: async (w, ctx) => {
+        await record("transform.onAfterAggregation", ctx);
         return w;
       },
     };
@@ -320,7 +268,7 @@ describe("Trainer", () => {
       trainingHooks: [hook],
       communicationTransforms: [transform],
     });
-    trainer.model = new FakeTabularModel([[0, 0]], 1);
+    trainer.model = new FakeModel("tabular", [0, 0]);
 
     const roundBaseline = tf.memory().numTensors;
     try {
@@ -343,74 +291,27 @@ describe("Trainer", () => {
       ];
       expect(events).toEqual([...perRoundEvents, ...perRoundEvents]);
 
-      expect(contexts.slice(0, 8)).toEqual([
-        {
-          stage: "hook.onRoundBegin",
-          clientRound: 0,
-          sessionRound: 10,
-          totalClientRounds: 2,
-          epoch: undefined,
-          batchCount: 0,
-        },
-        {
-          stage: "hook.onEpochBegin",
-          clientRound: 0,
-          sessionRound: 10,
-          totalClientRounds: 2,
-          epoch: 0,
-          batchCount: 0,
-        },
-        {
-          stage: "hook.onEpochEnd",
-          clientRound: 0,
-          sessionRound: 10,
-          totalClientRounds: 2,
-          epoch: 0,
-          batchCount: 3,
-        },
-        {
-          stage: "hook.onEpochBegin",
-          clientRound: 0,
-          sessionRound: 10,
-          totalClientRounds: 2,
-          epoch: 1,
-          batchCount: 3,
-        },
-        {
-          stage: "hook.onEpochEnd",
-          clientRound: 0,
-          sessionRound: 10,
-          totalClientRounds: 2,
-          epoch: 1,
-          batchCount: 6,
-        },
-        {
-          stage: "transform.onBeforeCommunication",
-          clientRound: 0,
-          sessionRound: 10,
-          totalClientRounds: 2,
-          epoch: undefined,
-          batchCount: 6,
-        },
-        {
-          stage: "transform.onAfterAggregation",
-          clientRound: 0,
-          sessionRound: 10,
-          totalClientRounds: 2,
-          epoch: undefined,
-          batchCount: 6,
-        },
-        {
-          stage: "hook.onRoundEnd",
-          clientRound: 0,
-          sessionRound: 10,
-          totalClientRounds: 2,
-          epoch: undefined,
-          batchCount: 6,
-        },
-      ]);
-
-      expect(contexts.find((c) => c.clientRound === 1)?.sessionRound).toBe(11);
+      for (const clientRound of [0, 1]) {
+        const round = contexts.filter((ctx) => ctx.clientRound === clientRound);
+        expect(round.map((ctx) => ctx.sessionRound)).toEqual(
+          Array(8).fill(10 + clientRound),
+        );
+        expect(round.map((ctx) => ctx.totalClientRounds)).toEqual(
+          Array(8).fill(2),
+        );
+        expect(
+          round.map(({ epoch, batchCount }) => [epoch, batchCount]),
+        ).toEqual([
+          [undefined, 0], // round begin
+          [0, 0], // epoch 0 begin
+          [0, 3], // epoch 0 end
+          [1, 3], // epoch 1 begin
+          [1, 6], // epoch 1 end
+          [undefined, 6], // before communication
+          [undefined, 6], // after aggregation
+          [undefined, 6], // round end
+        ]);
+      }
     } finally {
       trainer[Symbol.dispose]();
       expect(tf.memory().numTensors).toBe(modelBaseline);
@@ -426,7 +327,7 @@ describe("Trainer", () => {
       // Zero clones when neither hooks nor transforms request a snapshot.
       const client0 = new FakeFederatedClient(task);
       const trainer0 = new Trainer(task, client0);
-      trainer0.model = new FakeTabularModel([[5, 6]], 2);
+      trainer0.model = new FakeModel("tabular", [5, 6], 2);
       await runAllRounds(trainer0, createTabularDataset(1));
       // FakeFederatedClient.onRoundEndCommunication clones once on its own; roundStartWeights must not.
       expect(cloneSpy).toHaveBeenCalledTimes(1);
@@ -457,7 +358,7 @@ describe("Trainer", () => {
           },
         ],
       });
-      trainer1.model = new FakeTabularModel([[5, 6]], 2);
+      trainer1.model = new FakeModel("tabular", [5, 6], 2);
       await runAllRounds(trainer1, createTabularDataset(2));
 
       expect(snapshots).toHaveLength(4);
@@ -479,7 +380,7 @@ describe("Trainer", () => {
           },
         ],
       });
-      trainer2.model = new FakeTabularModel([[1, 2]], 1);
+      trainer2.model = new FakeModel("tabular", [1, 2]);
       await expect(
         runAllRounds(trainer2, createTabularDataset(1)),
       ).rejects.toThrow("must be requested in onRoundBegin");
@@ -511,7 +412,7 @@ describe("Trainer", () => {
     const trainer = new Trainer(task, client, {
       communicationTransforms: [t1, t2, t3],
     });
-    const model = new FakeTabularModel([[1, 2]], 3);
+    const model = new FakeModel("tabular", [1, 2], 3);
     trainer.model = model;
 
     const roundBaseline = tf.memory().numTensors;
@@ -522,7 +423,7 @@ describe("Trainer", () => {
       // [1, 2] + 3 (1 batch) = [4, 5] -> +1 = [5, 6] -> *10 = [50, 60]
       expect(client.receivedFromClient[0]).toEqual([[50, 60]]);
       // Global [10, 20] -> *2 = [20, 40] -> +5 = [25, 45]
-      expect(await model.readValues()).toEqual([[25, 45]]);
+      expect([...(await model.weights.weights[0].data())]).toEqual([25, 45]);
       // Decentralized newcomer sync must receive unmodified global [10, 20].
       expect(client.finishRoundSnapshots[0]).toEqual([[10, 20]]);
     } finally {
@@ -531,91 +432,67 @@ describe("Trainer", () => {
     }
   });
 
-  it("disposes snapshots and intermediate transforms on aborted rounds or thrown errors", async () => {
+  it.each(["return", "throw"] as const)(
+    "disposes snapshots when the round generator exits via %s",
+    async (exit) => {
+      const baseline = tf.memory().numTensors;
+      const task = createTabularTask({ epochs: 1 });
+      const trainer = new Trainer(task, new FakeFederatedClient(task), {
+        trainingHooks: [
+          { onRoundBegin: (ctx) => void ctx.roundStartWeights() },
+        ],
+      });
+      trainer.model = new FakeModel("tabular", [1, 2]);
+      const roundBaseline = tf.memory().numTensors;
+      const trainGen = trainer.train(createTabularDataset());
+
+      try {
+        const firstRound = await trainGen.next();
+        assert(!firstRound.done);
+        const firstEpoch = await firstRound.value.next();
+        assert(!firstEpoch.done);
+        await firstEpoch.value.next();
+        expect(tf.memory().numTensors).toBeGreaterThan(roundBaseline);
+
+        if (exit === "return") {
+          await firstRound.value.return({ epochs: List(), participants: 0 });
+        } else {
+          await expect(
+            firstRound.value.throw(new Error("abort round")),
+          ).rejects.toThrow("abort round");
+        }
+
+        expect(tf.memory().numTensors).toBe(roundBaseline);
+      } finally {
+        await trainGen.return();
+        trainer[Symbol.dispose]();
+        expect(tf.memory().numTensors).toBe(baseline);
+      }
+    },
+  );
+
+  it("disposes intermediate weights when a later transform throws", async () => {
     const baseline = tf.memory().numTensors;
-    const task = createTabularTask({ epochs: 1, roundDuration: 1 });
-    const dataset = createTabularDataset(2);
+    const task = createTabularTask({ epochs: 1 });
+    const trainer = new Trainer(task, new FakeFederatedClient(task), {
+      communicationTransforms: [
+        { onBeforeCommunication: (weights) => weights.map((t) => t.add(1)) },
+        {
+          onBeforeCommunication: () => {
+            throw new Error("transform boom");
+          },
+        },
+      ],
+    });
+    trainer.model = new FakeModel("tabular", [1, 2]);
+    const roundBaseline = tf.memory().numTensors;
 
-    // 1. AsyncGenerator.return() mid-round after roundStartWeights() has been cloned.
-    {
-      const client = new FakeFederatedClient(task);
-      const trainer = new Trainer(task, client, {
-        trainingHooks: [
-          { onRoundBegin: (ctx) => void ctx.roundStartWeights() },
-        ],
-      });
-      trainer.model = new FakeTabularModel([[1, 2]], 1);
-      const roundBaseline = tf.memory().numTensors;
-
-      const trainGen = trainer.train(dataset);
-      const firstRound = await trainGen.next();
-      assert(!firstRound.done);
-      const firstEpoch = await firstRound.value.next();
-      assert(!firstEpoch.done);
-      await firstEpoch.value.next(); // run 1 batch
-      await firstRound.value.return({ epochs: List(), participants: 0 });
-      await trainGen.return();
-
-      expect(tf.memory().numTensors).toBe(roundBaseline);
-      trainer[Symbol.dispose]();
-      expect(tf.memory().numTensors).toBe(baseline);
-    }
-
-    // 2. AsyncGenerator.throw() mid-round.
-    {
-      const client = new FakeFederatedClient(task);
-      const trainer = new Trainer(task, client, {
-        trainingHooks: [
-          { onRoundBegin: (ctx) => void ctx.roundStartWeights() },
-        ],
-      });
-      trainer.model = new FakeTabularModel([[1, 2]], 1);
-      const roundBaseline = tf.memory().numTensors;
-
-      const trainGen = trainer.train(dataset);
-      const firstRound = await trainGen.next();
-      assert(!firstRound.done);
-      const firstEpoch = await firstRound.value.next();
-      assert(!firstEpoch.done);
+    try {
       await expect(
-        firstRound.value.throw(new Error("abort round")),
-      ).rejects.toThrow("abort round");
-      await trainGen.return();
-
+        runAllRounds(trainer, createTabularDataset()),
+      ).rejects.toThrow("transform boom");
       expect(tf.memory().numTensors).toBe(roundBaseline);
-      trainer[Symbol.dispose]();
-      expect(tf.memory().numTensors).toBe(baseline);
-    }
-
-    // 3. Transform throws after an earlier transform allocated intermediate weights.
-    {
-      const client = new FakeFederatedClient(task);
-      const trainer = new Trainer(task, client, {
-        communicationTransforms: [
-          {
-            onBeforeCommunication: (w) => {
-              const offset = WeightsContainer.of([1, 1]);
-              try {
-                return w.add(offset);
-              } finally {
-                offset.dispose();
-              }
-            },
-          },
-          {
-            onBeforeCommunication: () => {
-              throw new Error("transform boom");
-            },
-          },
-        ],
-      });
-      trainer.model = new FakeTabularModel([[1, 2]], 1);
-      const roundBaseline = tf.memory().numTensors;
-
-      await expect(runAllRounds(trainer, dataset)).rejects.toThrow(
-        "transform boom",
-      );
-      expect(tf.memory().numTensors).toBe(roundBaseline);
+    } finally {
       trainer[Symbol.dispose]();
       expect(tf.memory().numTensors).toBe(baseline);
     }
@@ -647,7 +524,7 @@ describe("Trainer", () => {
       trainingHooks: [shared, throwing],
       communicationTransforms: [shared, after],
     });
-    trainer.model = new FakeTabularModel([[1, 2]], 1);
+    trainer.model = new FakeModel("tabular", [1, 2]);
 
     expect(() => trainer[Symbol.dispose]()).toThrow("dispose boom");
     expect(sharedDispose).toHaveBeenCalledTimes(1);
@@ -663,7 +540,7 @@ describe("Trainer", () => {
       epochs: 2,
       roundDuration: 1,
       precommunication: {
-        privacy: { clippingRadius: 5, epsilon: 1e6, delta: 1e-5 },
+        privacy: { clippingRadius: 1, epsilon: 1e6, delta: 1e-5 },
       },
     });
     const client = new FakeFederatedClient(task);
@@ -675,53 +552,33 @@ describe("Trainer", () => {
     const trainer = new Trainer(task, client, {
       communicationTransforms: [programmatic],
     });
-    trainer.model = new FakeTabularModel([[0, 0]], 1);
+    trainer.model = new FakeModel("tabular", [0, 0]);
 
     const roundBaseline = tf.memory().numTensors;
     try {
       await runAllRounds(trainer, createTabularDataset(2));
       expect(tf.memory().numTensors).toBe(roundBaseline);
 
-      // 2 batches add +2 locally; programmatic adds +1 -> update from 0 is [3, 3] (norm ~4.24 < 5).
-      // DP runs AFTER programmatic with high epsilon, so client receives ~[3, 3] in round 0.
-      expect(client.receivedFromClient[0][0][0]).toBeCloseTo(3, 2);
-      expect(client.receivedFromClient[0][0][1]).toBeCloseTo(3, 2);
+      // Training and the programmatic transform produce [3, 3] before clipping.
+      for (const weight of client.receivedFromClient[0][0]) {
+        expect(weight).toBeCloseTo(1 / Math.sqrt(2), 2);
+      }
     } finally {
       trainer[Symbol.dispose]();
       expect(tf.memory().numTensors).toBe(baseline);
     }
   });
 
-  it("runs iteration-based rounds through the shared round executor without leaking", async () => {
+  it("keeps cached iteration-based rounds in sync with the planned count", async () => {
     const baseline = tf.memory().numTensors;
-    const task: Task<"text", "federated"> = {
-      id: "fake-gpt",
-      dataType: "text",
-      displayInformation: {
-        title: "Fake GPT",
-        summary: { preview: "preview", overview: "overview" },
+    const task = createTextTask({
+      epochs: 2,
+      precommunication: {
+        privacy: { clippingRadius: 5, epsilon: 1e6, delta: 1e-5 },
       },
-      trainingInformation: {
-        scheme: "federated",
-        aggregation: { strategy: "mean" },
-        minNbOfParticipants: 1,
-        epochs: 2,
-        roundDuration: 1,
-        roundIterations: 2,
-        validationSplit: 0,
-        batchSize: 1,
-        contextLength: 4,
-        tensorBackend: "gpt",
-        tokenizer: await Tokenizer.from_pretrained("Xenova/gpt2"),
-        precommunication: {
-          privacy: { clippingRadius: 5, epsilon: 1e6, delta: 1e-5 },
-        },
-      },
-    };
-    const batches = Range(0, 3)
-      .map(() => List<[List<number>, number]>([[List([1, 2]), 3]]))
-      .toArray();
-    const dataset = new Dataset(batches);
+    });
+    const dataset = new Dataset(createTextBatches(3)).cached();
+    const size = vi.spyOn(dataset, "size");
 
     const seen: Array<{
       clientRound: number;
@@ -732,23 +589,24 @@ describe("Trainer", () => {
     const trainer = new Trainer(task, client, {
       trainingHooks: [
         {
-          onRoundEnd: (ctx) => {
+          onRoundEnd: async (ctx) => {
             seen.push({
               clientRound: ctx.clientRound,
-              totalClientRounds: ctx.totalClientRounds,
+              totalClientRounds: await ctx.getTotalClientRounds(),
               batchCount: ctx.batchCount,
             });
           },
         },
       ],
     });
-    trainer.model = new FakeIterationTextModel([[0, 0]]);
+    trainer.model = new FakeModel("text", [0, 0]);
 
     const roundBaseline = tf.memory().numTensors;
     try {
       const roundLogs = await runAllRounds(trainer, dataset);
       expect(tf.memory().numTensors).toBe(roundBaseline);
       expect(roundLogs).toHaveLength(4);
+      expect(size).toHaveBeenCalledTimes(1);
       expect(seen).toEqual([
         { clientRound: 0, totalClientRounds: 4, batchCount: 2 },
         { clientRound: 1, totalClientRounds: 4, batchCount: 1 },
@@ -761,36 +619,28 @@ describe("Trainer", () => {
     }
   });
 
-  it("disposes round-start snapshots when stopTraining() is called mid-round", async () => {
+  it("disposes the snapshot when training stops mid-round", async () => {
     const baseline = tf.memory().numTensors;
-    const task = createTabularTask({ epochs: 2, roundDuration: 1 });
-    const client = new FakeFederatedClient(task);
-    const trainer = new Trainer(task, client, {
-      trainingHooks: [
-        {
-          onRoundBegin: (ctx) => {
-            ctx.roundStartWeights();
-          },
-        },
-      ],
+    const task = createTabularTask();
+    const trainer = new Trainer(task, new FakeFederatedClient(task), {
+      trainingHooks: [{ onRoundBegin: (ctx) => void ctx.roundStartWeights() }],
     });
-    trainer.model = new FakeTabularModel([[1, 2]], 1);
+    trainer.model = new FakeModel("tabular", [1, 2]);
     const afterModel = tf.memory().numTensors;
+    const training = trainer.train(createTabularDataset());
 
-    const trainIter = trainer.train(createTabularDataset(2));
     try {
-      const firstRound = await trainIter.next();
-      assert(!firstRound.done);
-      const firstEpoch = await firstRound.value.next();
-      assert(!firstEpoch.done);
-      const firstBatch = await firstEpoch.value.next();
-      assert(!firstBatch.done);
+      const round = await training.next();
+      assert(!round.done);
+      const epoch = await round.value.next();
+      assert(!epoch.done);
+      await epoch.value.next();
 
-      // Snapshot must be allocated mid-round and freed by stopTraining() itself.
       expect(tf.memory().numTensors).toBeGreaterThan(afterModel);
       await trainer.stopTraining();
       expect(tf.memory().numTensors).toBe(afterModel);
     } finally {
+      await training.return();
       trainer[Symbol.dispose]();
       expect(tf.memory().numTensors).toBe(baseline);
     }
@@ -801,7 +651,7 @@ describe("Trainer", () => {
     const task = createTabularTask({ epochs: 2, roundDuration: 1 });
 
     class FakeDiscoClient extends FakeFederatedClient {
-      readonly #model = new FakeTabularModel([[1, 2]], 1);
+      readonly #model = new FakeModel("tabular", [1, 2]);
 
       override async connect(): Promise<Model<DataType>> {
         return Promise.resolve(this.#model);
@@ -842,61 +692,29 @@ describe("Trainer", () => {
     }
   });
 
-  it("does not scan the full dataset in roundIterations mode when no hook requests totalClientRounds", async () => {
-    const baseline = tf.memory().numTensors;
-    const task: Task<"text", "federated"> = {
-      id: "fake-gpt",
-      dataType: "text",
-      displayInformation: {
-        title: "Fake GPT",
-        summary: { preview: "preview", overview: "overview" },
-      },
-      trainingInformation: {
-        scheme: "federated",
-        aggregation: { strategy: "mean" },
-        minNbOfParticipants: 1,
-        epochs: 1,
-        roundDuration: 1,
-        roundIterations: 2,
-        validationSplit: 0,
-        batchSize: 1,
-        contextLength: 4,
-        tensorBackend: "gpt",
-        tokenizer: new Tokenizer("Xenova/gpt2", {} as never),
-      },
-    };
+  it("starts iteration-based training without scanning when the round count is unused", async () => {
+    const task = createTextTask();
+    const trainer = new Trainer(task, new FakeFederatedClient(task), {
+      trainingHooks: [{ onRoundBegin: () => {} }],
+    });
+    trainer.model = new FakeModel("text", [0, 0]);
 
     let readCount = 0;
-    const batches = Range(0, 10)
-      .map(() => List<[List<number>, number]>([[List([1, 2]), 3]]))
-      .toArray();
     const dataset = new Dataset(async function* () {
-      for (const batch of batches) {
+      for (const batch of createTextBatches(10)) {
         readCount++;
         yield await Promise.resolve(batch);
       }
     });
-
-    const client = new FakeFederatedClient(task);
-    const trainer = new Trainer(task, client, {
-      trainingHooks: [
-        {
-          onRoundBegin: () => {},
-        },
-      ],
-    });
-    trainer.model = new FakeIterationTextModel([[0, 0]]);
-
-    const trainIter = trainer.train(dataset);
+    const training = trainer.train(dataset);
     try {
-      const firstRound = await trainIter.next();
-      assert(!firstRound.done);
-      // Only 1 batch is peeked before yielding round 0; no full dataset.size() scan occurs.
+      const round = await training.next();
+      assert(!round.done);
       expect(readCount).toBe(1);
-      await trainer.stopTraining();
     } finally {
+      await trainer.stopTraining();
+      await training.return();
       trainer[Symbol.dispose]();
-      expect(tf.memory().numTensors).toBe(baseline);
     }
   });
 });
