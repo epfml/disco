@@ -1,4 +1,9 @@
-import { deserializeTaskFromJSON, type Task } from "@epfml/discojs";
+import {
+  deserializeTaskFromJSON,
+  modelDecode,
+  TFJS,
+  type Task,
+} from "@epfml/discojs";
 
 import * as tf from "@tensorflow/tfjs";
 
@@ -259,6 +264,21 @@ for (const aggregation of [
       });
   });
 }
+
+it("uploads a model that reports accuracy", () => {
+  visitAndFillTabularTaskBasics("trainable-task", "trainable title");
+
+  fillRemainingTabularFieldsAndSubmit();
+
+  cy.wait("@posted")
+    .its("request.body.model")
+    .then((bytes) => modelDecode(Uint8Array.from(bytes as number[])))
+    .then((model) => {
+      if (!(model instanceof TFJS)) throw new Error("expected a TFJS model");
+      expect(model.extract().metricsNames).to.include("acc");
+      model.dispose();
+    });
+});
 
 function visitAndFillTabularTaskBasics(id: string, title: string): void {
   cy.intercept(
