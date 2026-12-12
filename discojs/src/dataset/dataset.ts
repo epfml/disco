@@ -22,10 +22,15 @@ async function* datasetLikeToGenerator<U>(
     iter = content[Symbol.asyncIterator]();
   else iter = content[Symbol.iterator]();
 
-  while (true) {
-    const result = await iter.next();
-    if (result.done === true) break;
-    yield result.value;
+  let result: IteratorResult<U, void> | undefined;
+  try {
+    result = await iter.next();
+    while (!result.done) {
+      yield result.value;
+      result = await iter.next();
+    }
+  } finally {
+    if (!result?.done) await iter.return?.();
   }
 }
 
@@ -141,26 +146,30 @@ export class Dataset<T> implements AsyncIterable<T> {
       async function* (this: Dataset<T>) {
         const iter = this[Symbol.asyncIterator]();
 
-        let overlapped = List<T>();
-        for (;;) {
-          const batch = List(
-            // get the first elements of the next batch
-            await Promise.all(
-              Range(overlapped.size, size).map(() => iter.next()),
-            ),
-          ).flatMap((res) => {
-            if (res.done) return [];
-            else return [res.value];
-          });
+        try {
+          let overlapped = List<T>();
+          for (;;) {
+            const batch = List(
+              // get the first elements of the next batch
+              await Promise.all(
+                Range(overlapped.size, size).map(() => iter.next()),
+              ),
+            ).flatMap((res) => {
+              if (res.done) return [];
+              else return [res.value];
+            });
 
-          if (batch.isEmpty()) break;
+            if (batch.isEmpty()) break;
 
-          // yield the current batch with the first elements of the next batch
-          yield overlapped.concat(batch);
-          overlapped = batch.takeLast(overlap);
+            // yield the current batch with the first elements of the next batch
+            yield overlapped.concat(batch);
+            overlapped = batch.takeLast(overlap);
 
-          // iterator couldn't generate more
-          if (batch.size < size - overlap) break;
+            // iterator couldn't generate more
+            if (batch.size < size - overlap) break;
+          }
+        } finally {
+          await iter.return?.();
         }
       }.bind(this),
     );

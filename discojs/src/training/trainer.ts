@@ -32,12 +32,10 @@ export interface RoundLogs {
   postAggregationValidation?: ValidationMetrics;
 }
 
-class RoundHookContext<D extends DataType>
-  implements HookContext<D>, Disposable
-{
+class RoundHookContext<D extends DataType> implements HookContext<D> {
   #epoch?: number;
   #batchCount = 0;
-  #roundStartWeights?: WeightsContainer;
+  #snapshot?: WeightsContainer;
   #snapshotLocked = false;
 
   constructor(
@@ -73,28 +71,24 @@ class RoundHookContext<D extends DataType>
   }
 
   roundStartWeights(): WeightsContainer {
-    if (this.#roundStartWeights === undefined) {
+    if (this.#snapshot === undefined) {
       if (this.#snapshotLocked)
         throw new Error(
           "roundStartWeights() must be requested in onRoundBegin before local training begins",
         );
-      this.#roundStartWeights = this.model.weights.clone();
+      this.#snapshot = this.model.weights.clone();
     }
-    return this.#roundStartWeights;
+    return this.#snapshot;
   }
 
   roundStartTrainableWeights(): WeightsContainer {
-    // Narrowed to a zero-copy trainable view once `Model.trainableMask` lands in PR 3.
+    // Use a zero-copy trainable view once the model exposes a trainable mask.
     return this.roundStartWeights();
   }
 
-  [Symbol.dispose](): void {
-    this.dispose();
-  }
-
   dispose(): void {
-    this.#roundStartWeights?.dispose();
-    this.#roundStartWeights = undefined;
+    this.#snapshot?.dispose();
+    this.#snapshot = undefined;
   }
 }
 
@@ -111,14 +105,9 @@ export class Trainer<D extends DataType, N extends Network> {
   readonly #trainingHooks: readonly TrainingHook<D>[];
   readonly #communicationTransforms: readonly CommunicationTransform<D>[];
   #model: Model<D> | undefined;
-  #training?: AsyncGenerator<
-    AsyncGenerator<AsyncGenerator<BatchLogs, EpochLogs>, RoundLogs>,
-    void
-  >;
-  #activeRound?: AsyncGenerator<
-    AsyncGenerator<BatchLogs, EpochLogs>,
-    RoundLogs
-  >;
+  /** Tracks graceful stop requests for the current training run. */
+  #training?: { stopRequested: boolean };
+  /** Retains the current round's cleanup while its generator is suspended. */
   #activeRoundContext?: RoundHookContext<D>;
   readonly #roundIterations?: number;
   readonly #validationFrequency?: number;
@@ -198,16 +187,10 @@ export class Trainer<D extends DataType, N extends Network> {
     return model;
   }
 
-  async stopTraining(): Promise<void> {
-    const activeRound = this.#activeRound;
-    this.#activeRound = undefined;
-    try {
-      await activeRound?.return(undefined as never);
-    } finally {
-      this.#activeRoundContext?.dispose();
-      this.#activeRoundContext = undefined;
-      await this.#training?.return();
-    }
+  /** Prevents the next round from starting while the caller finishes the active round. */
+  stopTraining(): Promise<void> {
+    if (this.#training !== undefined) this.#training.stopRequested = true;
+    return Promise.resolve();
   }
 
   [Symbol.dispose](): void {
@@ -250,12 +233,14 @@ export class Trainer<D extends DataType, N extends Network> {
         "training already running, stop it before launching a new one",
       );
 
+    const training = { stopRequested: false };
+    this.#training = training;
     try {
-      this.#training =
+      const rounds =
         this.#roundIterations === undefined
-          ? this.#runRoundsByEpoch(dataset, validationDataset)
-          : this.#runRoundsByIteration(dataset, validationDataset);
-      yield* this.#training;
+          ? this.#runRoundsByEpoch(training, dataset, validationDataset)
+          : this.#runRoundsByIteration(training, dataset, validationDataset);
+      yield* rounds;
     } finally {
       this.#training = undefined;
     }
@@ -266,6 +251,7 @@ export class Trainer<D extends DataType, N extends Network> {
    * passes over the training dataset until the configured epochs are reached.
    */
   async *#runRoundsByEpoch(
+    training: { readonly stopRequested: boolean },
     dataset: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
     validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
   ): AsyncGenerator<
@@ -277,7 +263,11 @@ export class Trainer<D extends DataType, N extends Network> {
 
     debug("Run rounds");
 
-    for (let round = 0; round < totalClientRounds; round++) {
+    for (
+      let round = 0;
+      round < totalClientRounds && !training.stopRequested;
+      round++
+    ) {
       await this.#client.onRoundBeginCommunication();
 
       const roundGen = this.#executeRound(
@@ -290,11 +280,10 @@ export class Trainer<D extends DataType, N extends Network> {
               this.model.train(dataset, preAggregationValidationDataset),
           ),
       );
-      this.#activeRound = roundGen;
       try {
         yield roundGen;
       } finally {
-        if (this.#activeRound === roundGen) this.#activeRound = undefined;
+        await roundGen.return(undefined as never);
       }
     }
   }
@@ -305,6 +294,7 @@ export class Trainer<D extends DataType, N extends Network> {
    * iterator is created only when the next configured epoch begins.
    */
   async *#runRoundsByIteration(
+    training: { readonly stopRequested: boolean },
     dataset: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
     validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
   ): AsyncGenerator<
@@ -318,73 +308,81 @@ export class Trainer<D extends DataType, N extends Network> {
     /* Cache the number of rounds when requested, to avoid iterating multiple times the whole dataset */
     let totalClientRounds: Promise<number> | undefined;
     const getTotalClientRounds = () =>
-      ( /** Assign only if not yet cached */
-        totalClientRounds ??= dataset
+      /** Assign only if not yet cached */
+      (totalClientRounds ??= dataset
         .size()
         .then((size) =>
           Math.max(1, Math.ceil(size / roundIterations) * this.#epochs),
         ));
 
     let round = 0;
-    for (let epoch = 0; epoch < this.#epochs; epoch++) {
+    for (
+      let epoch = 0;
+      epoch < this.#epochs && !training.stopRequested;
+      epoch++
+    ) {
       const trainingIterator = dataset[Symbol.asyncIterator]();
-      let next = await trainingIterator.next();
-      while (next.done !== true) {
-        await this.#client.onRoundBeginCommunication();
+      try {
+        let next = await trainingIterator.next();
+        while (next.done !== true && !training.stopRequested) {
+          await this.#client.onRoundBeginCommunication();
 
-        let firstBatch: Batched<DataFormat.ModelEncoded[D]> | undefined =
-          next.value;
-        let done = false;
-        const prefixedIterator: AsyncIterator<
-          Batched<DataFormat.ModelEncoded[D]>
-        > = {
-          next: async () => {
-            if (firstBatch !== undefined) {
-              const value = firstBatch;
-              firstBatch = undefined;
-              return { value, done: false };
-            }
+          let firstBatch: Batched<DataFormat.ModelEncoded[D]> | undefined =
+            next.value;
+          let done = false;
+          const prefixedIterator: AsyncIterator<
+            Batched<DataFormat.ModelEncoded[D]>
+          > = {
+            next: async () => {
+              if (firstBatch !== undefined) {
+                const value = firstBatch;
+                firstBatch = undefined;
+                return { value, done: false };
+              }
 
-            return await trainingIterator.next();
-          },
-        };
+              return await trainingIterator.next();
+            },
+          };
 
-        const roundGen = this.#executeRound(
-          round,
-          getTotalClientRounds,
-          validationDataset,
-          (preAggregationValidationDataset) => {
-            const model = this.model as unknown as IterationTrainableTextModel;
-            if (typeof model.trainNextBatches !== "function")
-              throw new Error(
-                "model does not support iteration-based training",
-              );
+          const roundGen = this.#executeRound(
+            round,
+            getTotalClientRounds,
+            validationDataset,
+            (preAggregationValidationDataset) => {
+              const model = this
+                .model as unknown as IterationTrainableTextModel;
+              if (typeof model.trainNextBatches !== "function")
+                throw new Error(
+                  "model does not support iteration-based training",
+                );
 
-            return [
-              () =>
-                model.trainNextBatches(
-                  prefixedIterator as AsyncIterator<
-                    Batched<DataFormat.ModelEncoded["text"]>
-                  >,
-                  roundIterations,
-                  preAggregationValidationDataset as
-                    | Dataset<Batched<DataFormat.ModelEncoded["text"]>>
-                    | undefined,
-                  (roundDone) => (done = roundDone),
-                ),
-            ];
-          },
-        );
-        this.#activeRound = roundGen;
-        try {
-          yield roundGen;
-        } finally {
-          if (this.#activeRound === roundGen) this.#activeRound = undefined;
+              return [
+                () =>
+                  model.trainNextBatches(
+                    prefixedIterator as AsyncIterator<
+                      Batched<DataFormat.ModelEncoded["text"]>
+                    >,
+                    roundIterations,
+                    preAggregationValidationDataset as
+                      | Dataset<Batched<DataFormat.ModelEncoded["text"]>>
+                      | undefined,
+                    (roundDone) => (done = roundDone),
+                  ),
+              ];
+            },
+          );
+          try {
+            yield roundGen;
+          } finally {
+            await roundGen.return(undefined as never);
+          }
+
+          round++;
+          if (done || training.stopRequested) break;
+          next = await trainingIterator.next();
         }
-
-        round++;
-        if (done) break;
-        next = await trainingIterator.next();
+      } finally {
+        await trainingIterator.return?.();
       }
     }
   }
@@ -514,7 +512,7 @@ export class Trainer<D extends DataType, N extends Network> {
   }
 
   async #finishRoundCommunication(
-    roundCtx: RoundHookContext<D>,
+    roundCtx: HookContext<D>,
     nbSamples: number,
     validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
   ): Promise<ValidationMetrics | undefined> {
