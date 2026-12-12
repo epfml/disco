@@ -37,8 +37,6 @@ function appendWeightHistory(
 export class DifferentialPrivacyTransform<D extends DataType = DataType>
   implements CommunicationTransform<D>
 {
-  /** Needs total client rounds to amortize the privacy budget across rounds. */
-  readonly needsTotalClientRounds = true;
   readonly #config: PrivacyConfig;
   #weightNormHistory: WeightNormHistory = List();
 
@@ -56,7 +54,7 @@ export class DifferentialPrivacyTransform<D extends DataType = DataType>
     ctx: HookContext<D>,
   ): Promise<WeightsContainer> {
     const previousRoundWeights = ctx.roundStartWeights();
-    const totalRound = ctx.totalClientRounds;
+    const totalRound = await ctx.getTotalClientRounds();
     if (!Number.isFinite(totalRound) || totalRound < 1)
       throw new Error(
         `totalClientRounds must be a finite number >= 1, got ${totalRound}`,

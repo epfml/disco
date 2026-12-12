@@ -52,7 +52,7 @@ function createContext(
     model: new StubModel(roundStartWeights),
     clientRound,
     sessionRound: clientRound,
-    totalClientRounds,
+    getTotalClientRounds: () => Promise.resolve(totalClientRounds),
     batchCount: 0,
     roundStartWeights: () => roundStartWeights,
     roundStartTrainableWeights: () => roundStartWeights,

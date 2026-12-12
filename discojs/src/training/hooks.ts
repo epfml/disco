@@ -14,14 +14,15 @@ export interface HookContext<D extends DataType = DataType> {
   readonly clientRound: number;
   /** Session aggregation round from the client's aggregator, captured at round start. */
   readonly sessionRound: number;
-  /** Total planned rounds for this client. */
-  readonly totalClientRounds: number;
   /** Zero-based epoch index within the current round, if currently inside an epoch. */
   readonly epoch?: number;
   /** Zero-based batch index within the current epoch, when driven by `Model.train`. */
   readonly batch?: number;
   /** Total number of batches trained so far in the current round. */
   readonly batchCount: number;
+
+  /** Returns the planned rounds for this client. In fixed-iteration training the first call scans the dataset. */
+  getTotalClientRounds(): Promise<number>;
 
   /**
    * Lazily clones and caches `model.weights` at most once per round.
@@ -42,8 +43,6 @@ export interface HookContext<D extends DataType = DataType> {
  */
 export interface TrainingHook<D extends DataType = DataType>
   extends Partial<Disposable> {
-  /** Set to true if this hook reads `ctx.totalClientRounds` during fixed-iteration training. */
-  readonly needsTotalClientRounds?: boolean;
   /** Called at the start of a round, before pre-aggregation evaluation and local training. */
   onRoundBegin?(ctx: HookContext<D>): Promise<void> | void;
   /** Called before each local epoch or iteration chunk starts. */
@@ -65,8 +64,6 @@ export interface TrainingHook<D extends DataType = DataType>
  */
 export interface CommunicationTransform<D extends DataType = DataType>
   extends Partial<Disposable> {
-  /** Set to true if this transform reads `ctx.totalClientRounds` during fixed-iteration training. */
-  readonly needsTotalClientRounds?: boolean;
   /**
    * Transforms local weights right before sending them to the network.
    * Must NOT mutate or dispose `weights`; either return `weights` unchanged or return a
