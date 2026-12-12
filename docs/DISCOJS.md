@@ -50,7 +50,7 @@ GPT tasks can also set `roundIterations` to share weights after a fixed number o
 
 The trainer does not handle any communication with the server or other clients, it only trains the model and calls the client's `onRoundBeginCommunication` and `onRoundEndCommunication` methods respectively at the beginning and the end of each round.
 
-The `stopTraining` method ends the training process. It does not interrupt the current round in progress but no further round begins.
+The `stopTraining` method requests a stop after the current round. Continue consuming the active round so it can finish training and exchange weights. No further round begins. Closing the training iterator early ends the active round and releases its snapshot and dataset iterator.
 
 If enabled, a differential privacy mechanism is applied to the model's weights before sending them to the server or peers. More details can be found in the [privacy guide](./PRIVACY.md).
 

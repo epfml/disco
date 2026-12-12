@@ -619,32 +619,53 @@ describe("Trainer", () => {
     }
   });
 
-  it("disposes the snapshot when training stops mid-round", async () => {
-    const baseline = tf.memory().numTensors;
-    const task = createTabularTask();
-    const trainer = new Trainer(task, new FakeFederatedClient(task), {
-      trainingHooks: [{ onRoundBegin: (ctx) => void ctx.roundStartWeights() }],
-    });
-    trainer.model = new FakeModel("tabular", [1, 2]);
-    const afterModel = tf.memory().numTensors;
-    const training = trainer.train(createTabularDataset());
+  it.each(["stopTraining", "return"] as const)(
+    "releases the round snapshot when epoch-based training ends via %s",
+    async (exit) => {
+      const baseline = tf.memory().numTensors;
+      const task = createTabularTask({ epochs: 2, roundDuration: 1 });
+      const client = new FakeFederatedClient(task);
+      const trainer = new Trainer(task, client, {
+        trainingHooks: [
+          {
+            onRoundBegin: (ctx) => {
+              ctx.roundStartWeights();
+            },
+          },
+        ],
+      });
+      trainer.model = new FakeModel("tabular", [1, 2]);
+      const afterModel = tf.memory().numTensors;
 
-    try {
-      const round = await training.next();
-      assert(!round.done);
-      const epoch = await round.value.next();
-      assert(!epoch.done);
-      await epoch.value.next();
+      const trainIter = trainer.train(createTabularDataset(2));
+      try {
+        const firstRound = await trainIter.next();
+        assert(!firstRound.done);
+        const firstEpoch = await firstRound.value.next();
+        assert(!firstEpoch.done);
+        const firstBatch = await firstEpoch.value.next();
+        assert(!firstBatch.done);
 
-      expect(tf.memory().numTensors).toBeGreaterThan(afterModel);
-      await trainer.stopTraining();
-      expect(tf.memory().numTensors).toBe(afterModel);
-    } finally {
-      await training.return();
-      trainer[Symbol.dispose]();
-      expect(tf.memory().numTensors).toBe(baseline);
-    }
-  });
+        expect(tf.memory().numTensors).toBeGreaterThan(afterModel);
+        if (exit === "stopTraining") {
+          await trainer.stopTraining();
+          expect(client.receivedFromClient).toHaveLength(0);
+          for await (const _ of firstEpoch.value);
+          expect((await firstRound.value.next()).done).toBe(true);
+          expect((await trainIter.next()).done).toBe(true);
+          expect(client.receivedFromClient).toEqual([[[3, 4]]]);
+        } else {
+          await trainIter.return();
+          expect(client.receivedFromClient).toHaveLength(0);
+        }
+        expect(tf.memory().numTensors).toBe(afterModel);
+      } finally {
+        await trainIter.return();
+        trainer[Symbol.dispose]();
+        expect(tf.memory().numTensors).toBe(baseline);
+      }
+    },
+  );
 
   it("disposes round-start snapshots when breaking out of Disco.trainByBatch() and closing", async () => {
     const baseline = tf.memory().numTensors;
@@ -692,29 +713,65 @@ describe("Trainer", () => {
     }
   });
 
-  it("starts iteration-based training without scanning when the round count is unused", async () => {
-    const task = createTextTask();
-    const trainer = new Trainer(task, new FakeFederatedClient(task), {
-      trainingHooks: [{ onRoundBegin: () => {} }],
-    });
-    trainer.model = new FakeModel("text", [0, 0]);
+  it.each(["stopTraining", "return"] as const)(
+    "closes the dataset source when iteration-based training ends via %s",
+    async (exit) => {
+      const baseline = tf.memory().numTensors;
+      const task = createTextTask();
 
-    let readCount = 0;
-    const dataset = new Dataset(async function* () {
-      for (const batch of createTextBatches(10)) {
-        readCount++;
-        yield await Promise.resolve(batch);
+      let readCount = 0;
+      const closeSource = vi.fn();
+      const dataset = new Dataset(async function* () {
+        try {
+          for (const batch of createTextBatches(10)) {
+            readCount++;
+            yield await Promise.resolve(batch);
+          }
+        } finally {
+          closeSource();
+        }
+      })
+        .flatten()
+        .batch(1)
+        .cached();
+
+      const client = new FakeFederatedClient(task);
+      const trainer = new Trainer(task, client, {
+        trainingHooks: [
+          {
+            onRoundBegin: () => {},
+          },
+        ],
+      });
+      trainer.model = new FakeModel("text", [0, 0]);
+
+      const trainIter = trainer.train(dataset);
+      try {
+        const firstRound = await trainIter.next();
+        assert(!firstRound.done);
+        // Only 1 batch is peeked before yielding round 0; no full dataset.size() scan occurs.
+        expect(readCount).toBe(1);
+        const firstEpoch = await firstRound.value.next();
+        assert(!firstEpoch.done);
+        await firstEpoch.value.next();
+        if (exit === "stopTraining") {
+          await trainer.stopTraining();
+          expect(closeSource).not.toHaveBeenCalled();
+          for await (const _ of firstEpoch.value);
+          expect((await firstRound.value.next()).done).toBe(true);
+          expect((await trainIter.next()).done).toBe(true);
+          expect(client.receivedFromClient).toHaveLength(1);
+          expect(readCount).toBe(2);
+        } else {
+          await trainIter.return();
+          expect(client.receivedFromClient).toHaveLength(0);
+        }
+        expect(closeSource).toHaveBeenCalledTimes(1);
+      } finally {
+        await trainIter.return();
+        trainer[Symbol.dispose]();
+        expect(tf.memory().numTensors).toBe(baseline);
       }
-    });
-    const training = trainer.train(dataset);
-    try {
-      const round = await training.next();
-      assert(!round.done);
-      expect(readCount).toBe(1);
-    } finally {
-      await trainer.stopTraining();
-      await training.return();
-      trainer[Symbol.dispose]();
-    }
-  });
+    },
+  );
 });
