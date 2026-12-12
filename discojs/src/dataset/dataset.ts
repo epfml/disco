@@ -325,20 +325,22 @@ class CachingDataset<T> extends Dataset<T> {
 
     debug("cache invalid, reading from dataset");
 
-    this.#cache = new WeakRef([false, List()]);
+    // Each iterator fills its own cache so overlapping passes cannot mix elements.
+    const cache = new WeakRef<[filled: boolean, List<T>]>([false, List()]);
+    this.#cache = cache;
 
     const parentContent = {
       [Symbol.asyncIterator]: () => super[Symbol.asyncIterator](),
     };
-    return async function* (this: CachingDataset<T>) {
+    return (async function* () {
       for await (const e of parentContent) {
         yield e;
 
-        const caching = this.#cache.deref();
+        const caching = cache.deref();
         if (caching !== undefined) caching[1] = caching[1].push(e);
       }
 
-      const caching = this.#cache.deref();
+      const caching = cache.deref();
       if (caching === undefined) {
         debug("cache evicted while filling");
         return;
@@ -346,6 +348,6 @@ class CachingDataset<T> extends Dataset<T> {
 
       debug("cache filled");
       caching[0] = true;
-    }.bind(this)();
+    })();
   }
 }
