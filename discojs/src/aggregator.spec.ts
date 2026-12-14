@@ -55,25 +55,22 @@ for (const [name, Aggregator] of AGGREGATORS) {
       const network = setupNetwork(Aggregator);
 
       const results = Set(
-        await Promise.all(
-          (
-            await communicate(
-              Map(
-                network
-                  .entrySeq()
-                  .zip(Range(1312, Number.POSITIVE_INFINITY))
-                  .map(([[id, agg], ws]) => [
-                    id,
-                    [agg, WeightsContainer.of([ws])],
-                  ]),
-              ),
-              0,
-            )
+        (
+          await communicate(
+            Map(
+              network
+                .entrySeq()
+                .zip(Range(1312, Number.POSITIVE_INFINITY))
+                .map(([[id, agg], ws]) => [
+                  id,
+                  [agg, WeightsContainer.of([ws])],
+                ]),
+            ),
+            0,
           )
-            .valueSeq()
-            .map(wsIntoArrays)
-            .toArray(),
-        ),
+        )
+          .valueSeq()
+          .map(wsIntoArrays),
       );
 
       results.reduce((first, cur) => {
@@ -84,10 +81,8 @@ for (const [name, Aggregator] of AGGREGATORS) {
   });
 }
 
-export async function wsIntoArrays(ws: WeightsContainer): Promise<number[][]> {
-  return (await Promise.all(ws.weights.map(async (w) => await w.data()))).map(
-    (arr) => [...arr],
-  );
+export function wsIntoArrays(ws: WeightsContainer): number[][] {
+  return ws.weights.map(({ data }) => Array.from(data));
 }
 
 export function setupNetwork<A extends Aggregator>(
@@ -131,13 +126,10 @@ export async function communicate<A extends Aggregator>(
 
       for (const [to, payload] of agg.makePayloads(contribution)) {
         network.get(to)?.add(id, payload, aggregationRound, r);
-        payload.dispose();
       }
     }
 
-    const aggregated = Map(await Promise.all(nextContributions));
-    if (r > 0) contributions.forEach((c) => c.dispose());
-    contributions = aggregated;
+    contributions = Map(await Promise.all(nextContributions));
   }
 
   return contributions;

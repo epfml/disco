@@ -74,12 +74,9 @@ export class FederatedController<D extends DataType> extends TrainingController<
     aggregator.minNbOfParticipants =
       this.task.trainingInformation.minNbOfParticipants;
 
-    aggregator.on("aggregation", async (weightUpdate) => {
+    aggregator.on("aggregation", (weightUpdate) => {
       try {
-        const payload = await weightsEncode(weightUpdate);
-        // Check if a this.reset() has been called in the meantime
-        //  which recreates the aggregator
-        if (this.#aggregator !== aggregator) return;
+        const payload = weightsEncode(weightUpdate);
         const recipients = this.#pendingUpdateRecipients;
         this.#pendingUpdateRecipients = new Map();
 
@@ -112,8 +109,6 @@ export class FederatedController<D extends DataType> extends TrainingController<
           aggregator.round,
           err,
         );
-      } finally {
-        weightUpdate.dispose();
       }
     });
 
@@ -277,7 +272,6 @@ export class FederatedController<D extends DataType> extends TrainingController<
                   shortId,
                 );
               } finally {
-                weights.dispose();
                 if (!added) this.#pendingUpdateRecipients.delete(clientId);
               }
             } else {
@@ -341,7 +335,6 @@ export class FederatedController<D extends DataType> extends TrainingController<
     super.reset();
 
     this.#pendingUpdateRecipients.clear();
-    this.#aggregator.dispose(); // Dispose first before generating a new aggregator
     this.#aggregator = this.#makeAggregator();
 
     this.#latestGlobalWeights = this.initialWeights;

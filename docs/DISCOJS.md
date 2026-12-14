@@ -66,6 +66,14 @@ There are currently five aggregation strategies, three of them currently used by
 The three above can be used in the decentralized case. As for the federated case, only the `MeanAggregator` and `ByzantineRobustAggregator` are available.
 The two others unused aggregators are the `PercentileClippingAggregator` and the `SecureHistoryAggregator`.
 
+### Weights
+
+Weights travel between the model, the clients, the aggregators and differential privacy as a `WeightsContainer`: an immutable list of weights, each a `Float32Array` in row-major order with its shape. Outside the model, weights are thus plain arrays: the container, the aggregators, privacy and the weight serializer don't depend on TF.js, so that the model backend can change (see [BURN_TRANSITION.md](./BURN_TRANSITION.md)). An ESLint rule forbids importing `@tensorflow/*` in `weights/`, `aggregator/`, `privacy.ts`, `serialization/weights.ts` and `utils/random.ts`. It only sees direct imports, so keep these modules from importing modules that load TF.js.
+
+- **Weights cross the model boundary by copy.** `model.getWeights()` copies them off the model's backend, asynchronously so that a GPU backend doesn't block, and `model.setWeights(ws)` copies them back. For TF.js models, `models/tfjs_weights.ts` does the conversion.
+- **Containers are shared, never written to.** Every method (`add`, `sub`, `mul`, `norms`, `zerosLike`, `generateLike`, `WeightsContainer.sum`, ...) returns new arrays and leaves its operands as they are. Containers are passed around rather than copied: aggregators keep contributions as given and send the same container to every node. Never write into a weight's `data`: `readonly` doesn't make a `Float32Array` read-only, and the write would change every holder, and even the model on TF.js's CPU backend, which shares the arrays it is given.
+- **No memory management.** Containers are garbage collected like any JavaScript object, so they have no `dispose()`. Large intermediates such as clipped updates or noise are freed when the garbage collector runs, not when the code is done with them.
+
 ## Disco
 
 The `Disco` object is composed of the `Trainer` and `Client` classes along with some other helper classes. Once it's built you can start the magic by calling `disco.trainFully(data)`!
@@ -125,6 +133,8 @@ flowchart LR
 As mentioned in various guides, `discojs` is platform-agnostic and only exposes what endpoints the memory storage should offer. The actual implementation is in `discojs-web` used by the browser UI and implements the memory via IndexedDB, a browser storage. `discojs` also implements a dummy memory, used by the CLI for example, to benchmark performance metrics without saving any models.
 
 ### TensorFlow.js memory management
+
+This applies to models, their training and evaluation, and data preprocessing, which use TF.js tensors. Weights outside the model are plain arrays that need none of it (see [Weights](#weights)).
 
 Tensors are **not** garbage collected by JavaScript. When a tensor object becomes unreachable, the JavaScript wrapper is collected but the memory it points to is not: it stays allocated until the tensor is explicitly disposed. Since every TF.js operation returns a _new_ tensor, forgetting to dispose tensors quickly leaks memory, especially in code that runs at every batch, epoch or round.
 
@@ -210,10 +220,10 @@ Every tensor has exactly one **owner**, who is responsible for disposing it. Cod
 | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | Arguments passed to a function or method                                               | The caller: the callee borrows them and must not dispose them     |
 | Tensors returned by a function or method                                               | The caller, who has to dispose them                               |
-| Tensors returned by a getter (`model.weights`, `weightsContainer.weights`, `.get(i)`)  | The object: the caller borrows them and must not dispose them     |
-| Tensors passed to a constructor or wrapper (`new WeightsContainer(tensors)`)           | The new object, which disposes them in its own `dispose()`        |
+| Tensors returned by a getter (e.g. a layer variable's `read()`)                        | The object: the caller borrows them and must not dispose them     |
+| Tensors passed to a constructor or wrapper                                             | The new object, which disposes them in its own `dispose()`        |
 | Tensors kept by an object beyond a call (stored in a field, a map, an aggregator, ...) | The object, which must store a `clone()` rather than the argument |
-| Tensors emitted in an event (e.g. the aggregator's `"aggregation"` event)              | The listener that consumes them: there must be exactly one        |
+| Tensors emitted in an event                                                            | The listener that consumes them: there must be exactly one        |
 | Objects handed over explicitly (e.g. `trainer.releaseModel()`)                         | The caller, the previous owner forgets its reference              |
 
 #### Using memory efficiently
@@ -221,8 +231,7 @@ Every tensor has exactly one **owner**, who is responsible for disposing it. Cod
 In the browser, a tab can only use a limited amount of memory, and models such as GPT are large. What matters is not only leaks but also **peak memory**, i.e., how many tensors are alive at the same time.
 
 - **`clone()` does not copy data.** A clone shares its buffer with the original, and the buffer is freed once the last tensor referencing it is disposed. Cloning to respect the rules above is therefore cheap.
-- **A clone keeps old values alive.** Assigning new values to a variable (e.g. setting `model.weights`) makes it point to a new buffer, while existing clones keep the old one. A snapshot of the model weights thus costs a full copy of the model as soon as the model is updated. Dispose snapshots as soon as they are not needed anymore.
-- **Setting weights does not copy them either.** After `model.weights = weights`, the model and `weights` share the same buffers: the caller still owns `weights` and can dispose it right away, without affecting the model.
+- **A clone keeps old values alive.** Assigning new values to a variable (e.g. `variable.assign`) makes it point to a new buffer, while existing clones keep the old one. A clone of a variable thus costs a full copy as soon as the variable is updated. Dispose such clones as soon as they are not needed anymore.
 - **Keep `tf.tidy` scopes short.** `tf.tidy` only disposes intermediate tensors when `fn` returns, so wrapping a whole loop keeps every iteration's intermediates alive until the end. In loops, use one `tf.tidy` per iteration and dispose the accumulator manually:
 
 ```ts

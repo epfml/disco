@@ -3,10 +3,11 @@ import * as tf from "@tensorflow/tfjs";
 
 import type { Dataset, Batched } from "#dataset/index";
 import type { DataFormat, DataType } from "#types/index";
-import { WeightsContainer } from "#weights/index";
+import type { WeightsContainer } from "#weights/index";
 
 import type { BatchLogs } from "#models/logs";
 import { Model } from "#models/model";
+import { readWeights, writeWeights } from "#models/tfjs_weights";
 import type { ModelMetadata } from "#models/model";
 import { EpochLogs } from "#models/logs";
 
@@ -30,12 +31,12 @@ export class TFJS<D extends "image" | "tabular"> extends Model<D> {
       throw new Error("only support single output model");
   }
 
-  override get weights(): WeightsContainer {
-    return new WeightsContainer(this.model.weights.map((w) => w.read()));
+  override getWeights(): Promise<WeightsContainer> {
+    return readWeights(this.model);
   }
 
-  override set weights(ws: WeightsContainer) {
-    this.model.setWeights(ws.weights);
+  override setWeights(ws: WeightsContainer): void {
+    writeWeights(this.model, ws);
   }
 
   override async *train(

@@ -1,8 +1,6 @@
 import { List, Set, Range, Map } from "immutable";
 import { describe, expect, it, assert } from "vitest";
 
-import * as tf from "@tensorflow/tfjs";
-
 import { sum, avg, WeightsContainer } from "#weights/index";
 
 import { SecureHistoryAggregator } from "#aggregator/secure_history";
@@ -28,14 +26,13 @@ describe("Secure history aggregator", function () {
     });
   }
 
-  it("recovers secrets from shares", async () => {
+  it("recovers secrets from shares", () => {
     const recovered = buildShares().map((shares) => sum(shares));
-    const equalities = await Promise.all(
+    assert.isTrue(
       (
         recovered.zip(secrets) as List<[WeightsContainer, WeightsContainer]>
-      ).map(([actual, expected]) => actual.equals(expected, epsilon)),
+      ).every(([actual, expected]) => actual.equals(expected, epsilon)),
     );
-    assert.isTrue(equalities.every((equal) => equal));
   });
 
   it("aggregates partial sums with momentum smoothing", async () => {
@@ -60,7 +57,7 @@ describe("Secure history aggregator", function () {
     // Add one total contribution per node
     partialSums.forEach((partialSum, idx) => {
       const nodeId = idx.toString();
-      aggregator.add(nodeId, partialSum.clone(), 0);
+      aggregator.add(nodeId, partialSum, 0);
     });
 
     const sumRound0 = await aggregationPromise;
@@ -68,50 +65,48 @@ describe("Secure history aggregator", function () {
     const expectedSum = sum(
       sharesRound0.flatMap((x) => x), // flatten to List<WeightsContainer>
     );
-    expect(await sumRound0.equals(expectedSum, epsilon)).to.be.true;
+    expect(sumRound0.equals(expectedSum, epsilon)).to.be.true;
 
     // simulate second communication round partial sums
     const aggregationPromise2 = aggregator.getPromiseForAggregation();
 
     partialSums.forEach((partialSum, idx) => {
       const nodeId = idx.toString();
-      aggregator.add(nodeId, partialSum.clone(), 0);
+      aggregator.add(nodeId, partialSum, 0);
     });
     const sumRound1 = await aggregationPromise2;
 
     // First aggregation with momentum - no previous momentum, so just average
     const avgPartialSum = avg(partialSums);
-    expect(await sumRound1.equals(avgPartialSum, epsilon)).to.be.true;
+    expect(sumRound1.equals(avgPartialSum, epsilon)).to.be.true;
 
     // Now we simulate a second round of aggregation with momentum smoothing
     const dummyPromise = aggregator.getPromiseForAggregation();
     partialSums.forEach((partialSum, idx) => {
       const nodeId = idx.toString();
-      aggregator.add(nodeId, partialSum.clone(), 1); // round 0 of next aggregation round
+      aggregator.add(nodeId, partialSum, 1); // round 0 of next aggregation round
     });
     await dummyPromise;
 
     const aggregationPromise3 = aggregator.getPromiseForAggregation();
     // Add another set of partial sums with slight modification
-    const partialSums2 = partialSums.map((ws) =>
-      ws.map((tensor) => tf.mul(tensor, 1.1)),
-    );
+    const partialSums2 = partialSums.map((ws) => ws.mul(1.1));
 
     // Add the modified partial sums to the aggregator
     partialSums2.forEach((partialSum, idx) => {
       const nodeId = idx.toString();
-      aggregator.add(nodeId, partialSum.clone(), 1);
+      aggregator.add(nodeId, partialSum, 1);
     });
     const sumRound2 = await aggregationPromise3;
 
     const avgPartialSum2 = avg(partialSums2);
-    const expectedSumRound2 = avgPartialSum.mapWith(
-      avgPartialSum2,
-      (prev, curr) => prev.mul(0.8).add(curr.mul(0.2)), // 0.8 = beta, 0.2 = (1 - beta)
-    );
+    // 0.8 = beta, 0.2 = (1 - beta)
+    const expectedSumRound2 = avgPartialSum
+      .mul(0.8)
+      .add(avgPartialSum2.mul(0.2));
 
     // Compare the actual result to the expected smoothed result using momentum
-    expect(await sumRound2.equals(expectedSumRound2, 1e-3)).to.be.true;
+    expect(sumRound2.equals(expectedSumRound2, 1e-3)).to.be.true;
   });
 
   it("behaves similar to SecureAggregator without momentum (beta=0)", async () => {
@@ -142,55 +137,16 @@ describe("Secure history aggregator", function () {
       0,
     );
 
-    List(
-      await Promise.all(
-        secureHistoryResults.sort().valueSeq().map(wsIntoArrays),
-      ),
-    )
+    List(secureHistoryResults.sort().valueSeq().map(wsIntoArrays))
       .flatMap((x) => x)
       .flatMap((x) => x)
       .zipAll(
-        List(
-          await Promise.all(secureResults.sort().valueSeq().map(wsIntoArrays)),
-        )
+        List(secureResults.sort().valueSeq().map(wsIntoArrays))
           .flatMap((x) => x)
           .flatMap((x) => x),
       )
       .forEach(([secureHistory, secure]) =>
         expect(secureHistory).to.be.closeTo(secure, 0.001),
       );
-  });
-
-  it("aggregation leaves no dangling tensors", async () => {
-    const baseline = tf.memory().numTensors;
-
-    const aggregator = new SecureHistoryAggregator(100, 0.8);
-    const ids = ["a", "b"];
-    aggregator.setNodes(Set(ids));
-
-    // three aggregation rounds, the last two apply momentum smoothing
-    for (let round = 0; round < 3; round++) {
-      // communication round 0 sums the shares, round 1 averages the partial sums
-      for (
-        let communicationRound = 0;
-        communicationRound < 2;
-        communicationRound++
-      ) {
-        const contributions = ids.map((_, i) =>
-          WeightsContainer.of([i, round]),
-        );
-        const p = aggregator.getPromiseForAggregation();
-        ids.forEach((id, i) =>
-          aggregator.add(id, contributions[i], round, communicationRound),
-        );
-        // the caller owns the aggregate, disposing it must not break the next round
-        (await p).dispose();
-        contributions.forEach((c) => c.dispose());
-      }
-    }
-
-    // the aggregator only keeps the previous aggregate
-    aggregator.dispose();
-    expect(tf.memory().numTensors).to.equal(baseline);
   });
 });

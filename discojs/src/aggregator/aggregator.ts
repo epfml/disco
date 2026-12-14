@@ -78,23 +78,6 @@ export abstract class Aggregator extends EventEmitter<{
     );
   }
 
-  private disposeContributionsOf(nodeId: NodeID): void {
-    this.contributions = this.contributions.map((roundContributions) => {
-      roundContributions.get(nodeId)?.dispose();
-      return roundContributions.delete(nodeId);
-    });
-  }
-
-  private disposeContributions(): void {
-    this.contributions.forEach((roundContributions) => {
-      roundContributions.forEach((contribution) => {
-        contribution.dispose();
-      });
-    });
-
-    this.contributions = Map();
-  }
-
   /**
    * Adds a node's contribution to the aggregator for the given aggregation and communication rounds.
    * The aggregation round is increased whenever a new global model is obtained and local models are updated.
@@ -139,7 +122,7 @@ export abstract class Aggregator extends EventEmitter<{
       this._communicationRound = 0;
       this._round++;
 
-      this.disposeContributions();
+      this.contributions = Map();
     }
     // Emitting the 'aggregation' communicates the weights to subscribers
     this.emit("aggregation", aggregatedWeights);
@@ -244,7 +227,9 @@ export abstract class Aggregator extends EventEmitter<{
   removeNode(nodeId: NodeID): void {
     this._nodes = this._nodes.delete(nodeId);
     // Also remove any contributions from this node
-    this.disposeContributionsOf(nodeId);
+    this.contributions = this.contributions.map((roundContributions) =>
+      roundContributions.delete(nodeId),
+    );
     // Check if the removal of this node affects the aggregator's state
     if (
       (this.contributions.get(this.communicationRound)?.size ?? 0) > 0 && // Avoid aggregating when there are no contributions
@@ -252,13 +237,6 @@ export abstract class Aggregator extends EventEmitter<{
     ) {
       this.aggregateAndEmit();
     }
-  }
-
-  /**
-   * Dispose the contributions to clean tensor memory
-   */
-  dispose(): void {
-    this.disposeContributions();
   }
 
   /**
@@ -284,7 +262,6 @@ export abstract class Aggregator extends EventEmitter<{
 
   /**
    * Constructs the payloads sent to other nodes as contribution.
-   * The payloads are owned by the caller, who has to dispose them.
    * @param base Object from which the payload is computed
    */
   abstract makePayloads(base: WeightsContainer): Map<NodeID, WeightsContainer>;

@@ -6,8 +6,8 @@ import { ByzantineRobustAggregator } from "#aggregator/byzantine";
 import { PercentileClippingAggregator } from "#aggregator/percentile_clipping";
 
 // Helper to convert WeightsContainer → number[][] for easy assertions
-async function WSIntoArrays(ws: WeightsContainer): Promise<number[][]> {
-  return Promise.all(ws.weights.map(async (t) => Array.from(await t.data())));
+function WSIntoArrays(ws: WeightsContainer): number[][] {
+  return ws.weights.map(({ data }) => Array.from(data));
 }
 
 // Timing measurement helper
@@ -33,7 +33,7 @@ async function measureAggregation(
   const result = await promise;
   const endTime = performance.now();
 
-  const arr = await WSIntoArrays(result);
+  const arr = WSIntoArrays(result);
   const aggregatedValue = arr[0][0];
 
   return {

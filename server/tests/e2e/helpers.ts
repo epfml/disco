@@ -79,7 +79,7 @@ export async function runFederatedUser<D extends DataType>(
   const lastEpoch = logs.last()?.epochs.last();
   if (lastEpoch === undefined) throw new Error("no epoch ran");
 
-  const finalWeights = disco.trainer.model.weights.clone();
+  const finalWeights = await disco.trainer.model.getWeights();
   await disco.close();
 
   return [finalWeights, lastEpoch];
@@ -145,11 +145,7 @@ export async function reachDecentralizedConsensus(
   );
 
   const consensus = consensuses[0];
-  await Promise.all(
-    consensuses.map(
-      async (current) => await expectWSToBeClose(consensus, current),
-    ),
-  );
+  consensuses.forEach((current) => expectWSToBeClose(consensus, current));
 }
 
 /**
@@ -191,14 +187,14 @@ export async function runTenCifar10Consensus(
         const lastEpoch = logs.last()?.epochs.last();
         if (lastEpoch === undefined) throw new Error("no epoch ran");
 
-        return [disco.trainer.model.weights, lastEpoch] as [
+        return [await disco.trainer.model.getWeights(), lastEpoch] as [
           WeightsContainer,
           EpochLogs,
         ];
       }),
     );
 
-    await expectAllWSToBeClose(...results.map(([weights]) => weights));
+    expectAllWSToBeClose(...results.map(([weights]) => weights));
   } finally {
     await Promise.all(discos.map((disco) => disco.close()));
   }
@@ -250,32 +246,24 @@ async function arrayFromAsync<T>(iter: AsyncIterable<T>): Promise<T[]> {
   return ret;
 }
 
-async function WSIntoList(ws: WeightsContainer): Promise<List<List<number>>> {
-  return List(
-    (await Promise.all(ws.weights.map(async (w) => await w.data()))).map(
-      (arr) => List(arr),
-    ),
-  );
+function WSIntoList(ws: WeightsContainer): List<List<number>> {
+  return List(ws.weights.map(({ data }) => List(data)));
 }
 
-export async function expectWSToBeClose(
+export function expectWSToBeClose(
   left: WeightsContainer,
   right: WeightsContainer,
-): Promise<void> {
-  for (const tensors of (await WSIntoList(left)).zip(await WSIntoList(right)))
+): void {
+  for (const tensors of WSIntoList(left).zip(WSIntoList(right)))
     for (const [l, r] of tensors[0].zip(tensors[1]))
       expect(l).to.be.closeTo(r, 1e-4);
 }
 
 /** Every given model should be close to the first one */
-async function expectAllWSToBeClose(
-  ...weights: readonly WeightsContainer[]
-): Promise<void> {
+function expectAllWSToBeClose(...weights: readonly WeightsContainer[]): void {
   const [reference, ...others] = weights;
 
-  await Promise.all(
-    others.map(async (current) => await expectWSToBeClose(reference, current)),
-  );
+  others.forEach((current) => expectWSToBeClose(reference, current));
 }
 
 /** The models a participant held at round boundaries */
@@ -284,19 +272,16 @@ export interface ModelRecording {
   all: () => readonly WeightsContainer[];
   /** The most recently recorded model, throws if there is none yet. */
   latest: () => WeightsContainer;
-  /** Release every recorded model */
-  dispose: () => void;
 }
 
 /**
  * Records the model a peer holds at each round boundary: once
  * onRoundEndCommunication has returned and before the next local round trains
- * on it. Peers hold the very same model at those points, whereas
- * `trainer.model.weights` read afterwards also contains each peer's own local
- * training, which is not reproducible across peers.
+ * on it. Peers hold the very same model at those points, whereas the weights
+ * read afterwards also contain each peer's own local training, which is not
+ * reproducible across peers.
  *
- * Pass `keep: "latest"` in the tests measuring tensor memory so that the
- * recorded models don't grow with the number of rounds.
+ * Pass `keep: "latest"` to hold a single model rather than one per round.
  */
 export function recordModelsAtRoundBoundary<
   D extends DataType,
@@ -309,12 +294,12 @@ export function recordModelsAtRoundBoundary<
 
   disco.on("status", (status) => {
     if (status !== "local training") return;
-    if (keep === "latest") models.splice(0).forEach((m) => m.dispose());
-    models.push(
-      new WeightsContainer(
-        disco.trainer.model.weights.weights.map((w) => w.clone()),
-      ),
-    );
+    // The trainer resumes only after awaiting the round begin that emitted
+    // this status, so the copy below runs before local training changes it.
+    void disco.trainer.model.getWeights().then((weights) => {
+      if (keep === "latest") models.splice(0);
+      models.push(weights);
+    });
   });
 
   return {
@@ -325,17 +310,15 @@ export function recordModelsAtRoundBoundary<
         throw new Error("the peer hasn't reached a round boundary yet");
       return model;
     },
-    dispose: () => models.splice(0).forEach((m) => m.dispose()),
   };
 }
 
 /** The peers should hold the same model at their latest round boundary */
-export async function expectPeersToAgreeOnModel(
+export function expectPeersToAgreeOnModel(
   ...recordings: readonly Pick<ModelRecording, "latest">[]
-): Promise<void> {
+): void {
   const [first, ...others] = recordings;
-  for (const other of others)
-    await expectWSToBeClose(first.latest(), other.latest());
+  for (const other of others) expectWSToBeClose(first.latest(), other.latest());
 }
 
 /**
@@ -381,8 +364,7 @@ export class Participant<D extends DataType, N extends Network> {
     );
     this.#syncedModel = new Promise((resolve) =>
       this.disco.on("modelSynced", (weights) => {
-        // the event only lends the weights
-        if (weights !== undefined) resolve(weights.clone());
+        if (weights !== undefined) resolve(weights);
       }),
     );
 
@@ -447,16 +429,11 @@ export class Participant<D extends DataType, N extends Network> {
     return this.#syncedModel;
   }
 
-  /** Leave the task, releasing everything the participant holds */
+  /** Leave the task */
   async leave(): Promise<void> {
     if (this.#left) return;
     this.#left = true;
 
-    try {
-      await this.disco.close();
-    } finally {
-      this.modelsAtRoundBoundary.dispose();
-      void this.#syncedModel.then((weights) => weights.dispose());
-    }
+    await this.disco.close();
   }
 }

@@ -1,14 +1,13 @@
 import { Set } from "immutable";
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import * as tf from "@tensorflow/tfjs";
 
 import { WeightsContainer } from "#weights/index";
 import { ByzantineRobustAggregator } from "#aggregator/byzantine";
 
 // Helper to convert WeightsContainer → number[][] for easy assertions
-async function WSIntoArrays(ws: WeightsContainer): Promise<number[][]> {
-  return Promise.all(ws.weights.map(async (t) => Array.from(await t.data())));
+function WSIntoArrays(ws: WeightsContainer): number[][] {
+  return ws.weights.map(({ data }) => Array.from(data));
 }
 
 describe("ByzantineRobustAggregator", () => {
@@ -37,7 +36,7 @@ describe("ByzantineRobustAggregator", () => {
     agg.add(id2, WeightsContainer.of([3], [4]), 0);
 
     const out = await p;
-    const arr = await WSIntoArrays(out);
+    const arr = WSIntoArrays(out);
     expect(arr).to.deep.equal([[2], [3]]);
   });
 
@@ -52,7 +51,7 @@ describe("ByzantineRobustAggregator", () => {
     agg.add(bad, WeightsContainer.of([100]), 0);
 
     const out = await p;
-    const arr = await WSIntoArrays(out);
+    const arr = WSIntoArrays(out);
 
     const result = arr[0][0];
     const mean = (1 + 1 + 100) / 3;
@@ -71,7 +70,7 @@ describe("ByzantineRobustAggregator", () => {
     agg1.add(c2, WeightsContainer.of([0]), 0);
     agg1.add(bad, WeightsContainer.of([10]), 0);
     const out1 = await p1;
-    const arr1 = await WSIntoArrays(out1);
+    const arr1 = WSIntoArrays(out1);
 
     const agg3 = new ByzantineRobustAggregator(0, 3, "absolute", 1.0, 3, 0);
     agg3.setNodes(Set.of(c1, c2, bad));
@@ -81,7 +80,7 @@ describe("ByzantineRobustAggregator", () => {
     agg3.add(c2, WeightsContainer.of([0]), 0);
     agg3.add(bad, WeightsContainer.of([10]), 0);
     const out3 = await p3;
-    const arr3 = await WSIntoArrays(out3);
+    const arr3 = WSIntoArrays(out3);
 
     const honest = 0;
 
@@ -99,19 +98,19 @@ describe("ByzantineRobustAggregator", () => {
     const p1 = agg.getPromiseForAggregation();
     agg.add(c1, WeightsContainer.of([2]), 0);
     agg.add(c2, WeightsContainer.of([2]), 0);
-    expect((await WSIntoArrays(await p1))[0][0]).to.be.closeTo(2, 1e-6);
+    expect(WSIntoArrays(await p1)[0][0]).to.be.closeTo(2, 1e-6);
 
     // Round 2: g = 4 - 2 = 2, first momentum m = g = 2 → 2 + 2 = 4
     const p2 = agg.getPromiseForAggregation();
     agg.add(c1, WeightsContainer.of([4]), 1);
     agg.add(c2, WeightsContainer.of([4]), 1);
-    expect((await WSIntoArrays(await p2))[0][0]).to.be.closeTo(4, 1e-6);
+    expect(WSIntoArrays(await p2)[0][0]).to.be.closeTo(4, 1e-6);
 
     // Round 3: g = 5 - 4 = 1, m = 0.5 * 1 + 0.5 * 2 = 1.5 → 4 + 1.5 = 5.5
     const p3 = agg.getPromiseForAggregation();
     agg.add(c1, WeightsContainer.of([5]), 2);
     agg.add(c2, WeightsContainer.of([5]), 2);
-    expect((await WSIntoArrays(await p3))[0][0]).to.be.closeTo(5.5, 1e-6);
+    expect(WSIntoArrays(await p3)[0][0]).to.be.closeTo(5.5, 1e-6);
   });
 
   it("does not shrink the model when using momentum", async () => {
@@ -122,31 +121,8 @@ describe("ByzantineRobustAggregator", () => {
       const p = agg.getPromiseForAggregation();
       agg.add("c1", WeightsContainer.of([10, -10]), round);
       agg.add("c2", WeightsContainer.of([10, -10]), round);
-      expect((await WSIntoArrays(await p))[0]).to.deep.equal([10, -10]);
+      expect(WSIntoArrays(await p)[0]).to.deep.equal([10, -10]);
     }
-  });
-
-  it("does not leak tensors across rounds", async () => {
-    const before = tf.memory().numTensors;
-    const agg = new ByzantineRobustAggregator(0, 2, "absolute", 1.0, 3, 0.9);
-    agg.setNodes(Set.of("c1", "c2"));
-
-    const counts: number[] = [];
-    for (let round = 0; round < 4; round++) {
-      const p = agg.getPromiseForAggregation();
-      const [w1, w2] = [WeightsContainer.of([round]), WeightsContainer.of([1])];
-      agg.add("c1", w1, round);
-      agg.add("c2", w2, round);
-      w1.dispose();
-      w2.dispose();
-      (await p).dispose();
-      counts.push(tf.memory().numTensors);
-    }
-    // stable once every history (momentums, previous aggregates) is initialized
-    expect(counts.slice(1)).to.deep.equal([counts[1], counts[1], counts[1]]);
-
-    agg.dispose();
-    expect(tf.memory().numTensors).to.equal(before);
   });
 
   it("respects roundCutoff — ignores old contributions", async () => {
@@ -157,14 +133,14 @@ describe("ByzantineRobustAggregator", () => {
     const p0 = agg.getPromiseForAggregation();
     agg.add(id, WeightsContainer.of([10]), 0);
     const out0 = await p0;
-    const arr0 = await WSIntoArrays(out0);
+    const arr0 = WSIntoArrays(out0);
     expect(arr0[0][0]).to.equal(10);
 
     // Round 2 with cutoff=1 → contributions from round 0 should be discarded
     const p2 = agg.getPromiseForAggregation();
     agg.add(id, WeightsContainer.of([20]), 2);
     const out2 = await p2;
-    const arr2 = await WSIntoArrays(out2);
+    const arr2 = WSIntoArrays(out2);
     expect(arr2[0][0]).to.equal(20);
   });
 
@@ -183,7 +159,7 @@ describe("ByzantineRobustAggregator", () => {
     );
 
     const out = await p;
-    const arr = await WSIntoArrays(out);
+    const arr = WSIntoArrays(out);
 
     const honestMean = honest.reduce((a, b) => a + b, 0) / honest.length;
     const rawMean =
@@ -208,7 +184,7 @@ describe("ByzantineRobustAggregator", () => {
     agg.add("d", WeightsContainer.of([10]), 0);
 
     const out = await p;
-    const v = (await out.weights[0].data())[0];
+    const v = out.weights[0].data[0];
 
     const mean = (1 + 1 + 1 + 10) / 4;
 
@@ -253,7 +229,7 @@ describe("ByzantineRobustAggregator", () => {
             aggClean.add(`h${i}`, WeightsContainer.of([v]), 0),
           );
           const cleanOut = await pClean;
-          const clean = (await cleanOut.weights[0].data())[0];
+          const clean = cleanOut.weights[0].data[0];
 
           // aggregation with Byzantine
           const aggByz = new ByzantineRobustAggregator(
@@ -274,7 +250,7 @@ describe("ByzantineRobustAggregator", () => {
           aggByz.add("byz", WeightsContainer.of([1e9]), 0);
 
           const byzOut = await pByz;
-          const byz = (await byzOut.weights[0].data())[0];
+          const byz = byzOut.weights[0].data[0];
 
           const deviation = Math.abs(byz - clean);
           const mean = [...honest, 1e9].reduce((a, b) => a + b, 0) / n;
@@ -303,7 +279,7 @@ describe("ByzantineRobustAggregator", () => {
       agg.setNodes(Set(ids));
       const p = agg.getPromiseForAggregation();
       ids.forEach((id, i) => agg.add(id, WeightsContainer.of([values[i]]), 0));
-      return (await (await p).weights[0].data())[0];
+      return (await p).weights[0].data[0];
     };
 
     const out1 = await run(ids1);
@@ -321,7 +297,7 @@ describe("ByzantineRobustAggregator", () => {
     ids.forEach((id) => agg.add(id, WeightsContainer.of([3.14]), 0));
     const out = await p;
 
-    const v = (await out.weights[0].data())[0];
+    const v = out.weights[0].data[0];
     expect(v).to.be.closeTo(3.14, 1e-6);
   });
 
@@ -336,7 +312,7 @@ describe("ByzantineRobustAggregator", () => {
     agg.add("b2", WeightsContainer.of([-100]), 0);
 
     const out = await p;
-    const v = (await out.weights[0].data())[0];
+    const v = out.weights[0].data[0];
 
     expect(Math.abs(v - 1)).to.be.lessThan(
       Math.abs((1 + 1 + 100 - 100) / 4 - 1),
@@ -354,7 +330,7 @@ describe("ByzantineRobustAggregator", () => {
     agg.add("d", WeightsContainer.of([100]), 0);
 
     const out = await p;
-    const v = (await out.weights[0].data())[0];
+    const v = out.weights[0].data[0];
 
     const mean = (0 + 0.5 + 1 + 100) / 4;
     const honestCenter = (0 + 0.5 + 1) / 3;
@@ -371,55 +347,26 @@ describe("ByzantineRobustAggregator", () => {
       const p = agg.getPromiseForAggregation();
       agg.add("a", WeightsContainer.of([1]), 0);
       agg.add("b", WeightsContainer.of([1]), 0);
-      return (await (await p).weights[0].data())[0];
+      return (await p).weights[0].data[0];
     };
 
     expect(await run()).to.be.closeTo(await run(), 1e-6);
   });
 
-  it("keeps working after the caller disposes the previous aggregate", async () => {
+  it("aggregates the next round from the previous aggregate", async () => {
     const agg = new ByzantineRobustAggregator(0, 2, "absolute", 1.0, 2, 0.5);
     agg.setNodes(Set(["a", "b"]));
 
     const p1 = agg.getPromiseForAggregation();
     agg.add("a", WeightsContainer.of([1]), 0);
     agg.add("b", WeightsContainer.of([1]), 0);
-    // the caller owns the aggregate, disposing it must not break the next round
-    (await p1).dispose();
+    await p1;
 
     const p2 = agg.getPromiseForAggregation();
     agg.add("a", WeightsContainer.of([1]), 1);
     agg.add("b", WeightsContainer.of([1]), 1);
     const out = await p2;
     // g = 1 - 1 = 0, m = g = 0 → 1 + 0 = 1
-    expect((await WSIntoArrays(out))[0][0]).to.be.closeTo(1, 1e-6);
-    out.dispose();
-    agg.dispose();
-  });
-
-  it("aggregation leaves no dangling tensors", async () => {
-    const baseline = tf.memory().numTensors;
-
-    const agg = new ByzantineRobustAggregator(0, 3, "absolute", 1.0, 3, 0.5);
-    const ids = ["a", "b", "c"];
-    agg.setNodes(Set(ids));
-
-    for (let round = 0; round < 3; round++) {
-      const contributions = ids.map((_, i) =>
-        WeightsContainer.of([i, round], [100 * i]),
-      );
-      const p = agg.getPromiseForAggregation();
-      // update a contribution within the same round
-      const replaced = WeightsContainer.of([0, 0], [0]);
-      agg.add("a", replaced, round);
-      ids.forEach((id, i) => agg.add(id, contributions[i], round));
-      (await p).dispose();
-      replaced.dispose();
-      contributions.forEach((c) => c.dispose());
-    }
-
-    // the aggregator only keeps the momentums and the previous aggregate
-    agg.dispose();
-    expect(tf.memory().numTensors).to.equal(baseline);
+    expect(WSIntoArrays(out)[0][0]).to.be.closeTo(1, 1e-6);
   });
 });

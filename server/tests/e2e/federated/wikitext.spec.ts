@@ -33,6 +33,6 @@ describe("end-to-end federated wikitext", () => {
       runFederatedUser(url, task, dataset, false),
       runFederatedUser(url, task, dataset, false),
     ]);
-    assert.isTrue(await r1[0].equals(r2[0]));
+    assert.isTrue(r1[0].equals(r2[0]));
   });
 });

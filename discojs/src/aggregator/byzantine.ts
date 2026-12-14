@@ -1,8 +1,8 @@
 import { List, Map } from "immutable";
-import * as tf from "@tensorflow/tfjs";
 
 import type { NodeID } from "#client/types";
-import { avg, WeightsContainer } from "#weights/index";
+import type { WeightsContainer } from "#weights/index";
+import { avg } from "#weights/index";
 
 import { AggregationStep } from "#aggregator/aggregator";
 import type { ThresholdType } from "#aggregator/multiround";
@@ -104,20 +104,15 @@ export class ByzantineRobustAggregator extends MultiRoundAggregator {
   }
 
   override _add(nodeId: NodeID, contribution: WeightsContainer): void {
-    const previous = this.contributions.getIn([0, nodeId]) as
-      | WeightsContainer
-      | undefined;
     this.log(
-      previous !== undefined ? AggregationStep.UPDATE : AggregationStep.ADD,
+      this.contributions.hasIn([0, nodeId])
+        ? AggregationStep.UPDATE
+        : AggregationStep.ADD,
       nodeId,
     );
     // Momentums are only updated when aggregating, so that
     // a node updating its contribution doesn't count twice
-    previous?.dispose();
-    this.contributions = this.contributions.setIn(
-      [0, nodeId],
-      contribution.clone(),
-    );
+    this.contributions = this.contributions.setIn([0, nodeId], contribution);
   }
 
   override aggregate(): WeightsContainer {
@@ -128,9 +123,6 @@ export class ByzantineRobustAggregator extends MultiRoundAggregator {
     this.log(AggregationStep.AGGREGATE);
 
     // Forget the momentums of nodes that are no longer part of the aggregation
-    this.historyMomentums
-      .filter((_, nodeId) => !this.nodes.has(nodeId))
-      .forEach((momentum) => momentum.dispose());
     this.historyMomentums = this.historyMomentums.filter((_, nodeId) =>
       this.nodes.has(nodeId),
     );
@@ -144,9 +136,8 @@ export class ByzantineRobustAggregator extends MultiRoundAggregator {
       const center = avg(contributions);
       // CC on weights with center set to their average
       const aggregate = this.centeredClipping(contributions, center);
-      center.dispose();
 
-      this.prevAggregate = aggregate.clone();
+      this.prevAggregate = aggregate;
       return aggregate;
     }
 
@@ -160,11 +151,9 @@ export class ByzantineRobustAggregator extends MultiRoundAggregator {
         return;
       }
       // update momentum with an exponential moving average starting round 2
-      const momentum = update.mapWith(prevMomentum, (g, m) =>
-        tf.tidy(() => g.mul(1 - this.beta).add(m.mul(this.beta))),
-      );
-      update.dispose();
-      prevMomentum.dispose();
+      const momentum = update
+        .mul(1 - this.beta)
+        .add(prevMomentum.mul(this.beta));
       this.historyMomentums = this.historyMomentums.set(nodeId, momentum);
     });
     const momentums = List(currentContributions.keys()).map((nodeId) => {
@@ -174,26 +163,18 @@ export class ByzantineRobustAggregator extends MultiRoundAggregator {
     });
 
     // Step 2: Centered Clipping of the momentums around the previous aggregated momentum
-    const center =
-      this.prevAggregateMomentum ?? reference.map((w) => tf.zerosLike(w));
+    const center = this.prevAggregateMomentum ?? reference.zerosLike();
     // CC on momentums with center set to last round's value
     const aggregateMomentum = this.centeredClipping(momentums, center); // v^t = CC(m^t)
-    if (center !== this.prevAggregateMomentum) center.dispose();
 
     // Step 3: Apply the aggregated update and update history
     const aggregate = reference.add(aggregateMomentum); // w^{t-1} + v^t
-    this.prevAggregateMomentum?.dispose();
     this.prevAggregateMomentum = aggregateMomentum;
-    // Keep our own copy, the returned aggregate is owned (and disposed) by the caller
-    reference.dispose();
-    this.prevAggregate = aggregate.clone();
+    this.prevAggregate = aggregate;
     return aggregate;
   }
 
-  /**
-   * Iterative Centered Clipping of the given points, starting from `center`.
-   * Neither the points nor the center are disposed.
-   */
+  /** Iterative Centered Clipping of the given points, starting from `center`. */
   private centeredClipping(
     points: List<WeightsContainer>,
     center: WeightsContainer,
@@ -201,32 +182,14 @@ export class ByzantineRobustAggregator extends MultiRoundAggregator {
     // If clipping radius is infinite, fall back to simple mean
     if (!isFinite(this.clippingRadius)) return avg(points);
 
-    let v = center.clone(); // Clone to avoid in-place modifications
+    let v = center;
     for (let l = 0; l < this.maxIterations; l++) {
-      // Clip one point at a time so that the unclipped diff is freed
-      // right away rather than keeping all of them alive until the end
-      const clippedDiffs = points.map(
-        (m) =>
-          new WeightsContainer(
-            tf.tidy(() => {
-              const diff = m.sub(v);
-              const safeNorm = tf.maximum(euclideanNorm(diff), 1e-12);
-              const scale = tf.minimum(
-                1,
-                tf.div(this.clippingRadius, safeNorm),
-              );
-              return diff.mul(scale).weights;
-            }),
-          ),
-      );
-
-      const avgClip = avg(clippedDiffs);
-      clippedDiffs.forEach((d) => d.dispose());
-      const newV = v.add(avgClip);
-      avgClip.dispose();
-
-      v.dispose();
-      v = newV;
+      const clippedDiffs = points.map((m) => {
+        const diff = m.sub(v);
+        const safeNorm = Math.max(diff.norm(), 1e-12);
+        return diff.mul(Math.min(1, this.clippingRadius / safeNorm));
+      });
+      v = v.add(avg(clippedDiffs));
     }
 
     return v;
@@ -234,33 +197,13 @@ export class ByzantineRobustAggregator extends MultiRoundAggregator {
 
   override removeNode(nodeId: NodeID): void {
     super.removeNode(nodeId);
-    this.historyMomentums.get(nodeId)?.dispose();
     this.historyMomentums = this.historyMomentums.delete(nodeId);
-  }
-
-  override dispose(): void {
-    this.historyMomentums.forEach((momentum) => momentum.dispose());
-    this.historyMomentums = Map();
-    this.prevAggregate?.dispose();
-    this.prevAggregate = null;
-    this.prevAggregateMomentum?.dispose();
-    this.prevAggregateMomentum = null;
-    super.dispose();
   }
 
   override makePayloads(
     weights: WeightsContainer,
   ): Map<NodeID, WeightsContainer> {
     // Communicate our local weights to every other node, be it a peer or a server
-    return this.nodes.toMap().map(() => weights.clone());
+    return this.nodes.toMap().map(() => weights);
   }
-}
-
-function euclideanNorm(w: WeightsContainer): tf.Scalar {
-  // Computes the Euclidean (L2) norm of all tensors in a WeightsContainer by summing the squares of their elements and taking the square root.
-  return tf.tidy(() => {
-    const squaredSums = w.weights.map((t) => tf.sum(tf.square(t)));
-    const total = tf.addN(squaredSums);
-    return tf.sqrt(total) as tf.Scalar;
-  });
 }

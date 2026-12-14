@@ -1,9 +1,9 @@
 import { Map, List, Range } from "immutable";
-import * as tf from "@tensorflow/tfjs";
 
 import type { WeightsContainer } from "#weights/index";
 import type { NodeID } from "#client/types";
 import { sum, avg } from "#weights/index";
+import { randomUniform } from "#utils/random";
 
 import { AggregationStep, Aggregator } from "#aggregator/aggregator";
 
@@ -64,14 +64,9 @@ export class SecureAggregator extends Aggregator {
       nodeId.slice(0, 4),
     );
 
-    const previous = this.contributions.getIn([communicationRound, nodeId]) as
-      | WeightsContainer
-      | undefined;
-    previous?.dispose();
-
     this.contributions = this.contributions.setIn(
       [communicationRound, nodeId],
-      contribution.map((weight) => weight.clone()),
+      contribution,
     );
   }
 
@@ -95,7 +90,7 @@ export class SecureAggregator extends Aggregator {
       }
       // Send our partial sum to every other nodes
       case 1:
-        return this.nodes.toMap().map(() => weights.clone());
+        return this.nodes.toMap().map(() => weights);
       default:
         throw new Error("communication round is out of bounds");
     }
@@ -112,10 +107,7 @@ export class SecureAggregator extends Aggregator {
       .toList();
 
     // The last share completes the sum
-    const sharesSum = sum(shares);
-    const lastShare = secret.sub(sharesSum);
-    sharesSum.dispose();
-    return shares.push(lastShare);
+    return shares.push(secret.sub(sum(shares)));
   }
 
   /**
@@ -123,19 +115,8 @@ export class SecureAggregator extends Aggregator {
    * a uniform distribution between (-maxShareValue, maxShareValue).
    */
   public generateRandomShare(secret: WeightsContainer): WeightsContainer {
-    const MAX_SEED_BITS = 47;
-
-    const random = crypto.getRandomValues(new BigInt64Array(1))[0];
-    const seed = Number(BigInt.asUintN(MAX_SEED_BITS, random));
-
-    return secret.map((t) =>
-      tf.randomUniform(
-        t.shape,
-        -this.maxShareValue,
-        this.maxShareValue,
-        "float32",
-        seed,
-      ),
+    return secret.generateLike((size) =>
+      randomUniform(size, -this.maxShareValue, this.maxShareValue),
     );
   }
 }

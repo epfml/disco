@@ -1,4 +1,3 @@
-import * as tf from "@tensorflow/tfjs";
 import { List, Repeat } from "immutable";
 
 import type { Model } from "#models/index";
@@ -8,7 +7,7 @@ import type { Task } from "#task/index";
 import { parseAggregationConfig } from "#task/index";
 
 import type { BatchLogs, EpochLogs, ValidationMetrics } from "#models/index";
-import { WeightsContainer } from "#weights/index";
+import type { WeightsContainer } from "#weights/index";
 import type { Client } from "#client/index";
 
 import * as async_iterator from "#utils/async_iterator";
@@ -134,7 +133,6 @@ export class Trainer<D extends DataType, N extends Network> {
   }
 
   [Symbol.dispose](): void {
-    this.#previousRoundWeights?.dispose();
     this.#previousRoundWeights = undefined;
 
     this.#model?.[Symbol.dispose]();
@@ -188,10 +186,7 @@ export class Trainer<D extends DataType, N extends Network> {
         this.#bftClippingRadius !== undefined
       ) {
         // Store the clean weight before starting the communication
-        this.#previousRoundWeights?.dispose();
-        this.#previousRoundWeights = new WeightsContainer(
-          this.model.weights.weights.map((t) => t.clone()),
-        );
+        this.#previousRoundWeights = await this.model.getWeights();
       }
 
       const roundValidationDataset = this.#shouldValidateRound(round)
@@ -247,10 +242,7 @@ export class Trainer<D extends DataType, N extends Network> {
           this.#privacy !== undefined ||
           this.#bftClippingRadius !== undefined
         ) {
-          this.#previousRoundWeights?.dispose();
-          this.#previousRoundWeights = new WeightsContainer(
-            this.model.weights.weights.map((t) => t.clone()),
-          );
+          this.#previousRoundWeights = await this.model.getWeights();
         }
 
         let firstBatch: Batched<DataFormat.ModelEncoded[D]> | undefined =
@@ -418,8 +410,7 @@ export class Trainer<D extends DataType, N extends Network> {
     totalRound: number,
     validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
   ): Promise<ValidationMetrics | undefined> {
-    let roundWeights = this.model.weights;
-    let disposeRoundWeightsAfterSend = false;
+    let roundWeights = await this.model.getWeights();
 
     try {
       if (
@@ -430,20 +421,12 @@ export class Trainer<D extends DataType, N extends Network> {
           throw new Error("previous round weights were not set");
 
         const previousRoundWeights = this.#previousRoundWeights;
-        const roundUpdate = roundWeights.sub(previousRoundWeights);
-        try {
-          const updateNorm = await Promise.all(
-            roundUpdate.weights.map(privacy.frobeniusNorm),
-          );
-          this.#weightNormHistory = appendWeightHistory(
-            this.#weightNormHistory,
-            updateNorm,
-          );
-        } finally {
-          roundUpdate.dispose();
-        }
+        this.#weightNormHistory = appendWeightHistory(
+          this.#weightNormHistory,
+          roundWeights.sub(previousRoundWeights).norms(),
+        );
 
-        const privateRoundWeights = await applyOptimalPrivacy(
+        roundWeights = applyOptimalPrivacy(
           previousRoundWeights,
           roundWeights,
           this.#privacy,
@@ -451,36 +434,27 @@ export class Trainer<D extends DataType, N extends Network> {
           totalRound,
           this.#bftClippingRadius,
         );
-        roundWeights = privateRoundWeights;
-        disposeRoundWeightsAfterSend = true;
       }
 
       const networkWeights =
         await this.#client.onRoundEndCommunication(roundWeights);
-      try {
-        this.model.weights = networkWeights;
-        // Currently only does something for decentralized clients
-        // Save weights and cleanup state
-        this.#client.finishRound(networkWeights);
-      } finally {
-        networkWeights.dispose();
-      }
+      this.model.setWeights(networkWeights);
+      // Currently only does something for decentralized clients
+      // Save weights and cleanup state
+      this.#client.finishRound(networkWeights);
 
       return validationDataset !== undefined
         ? await this.model.evaluate(validationDataset)
         : undefined;
     } finally {
-      // Only dispose if roundWeights have been reallocated
-      // otherwise we'd also dispose this.model.weights by reference
-      if (disposeRoundWeightsAfterSend) roundWeights.dispose();
-      this.#previousRoundWeights?.dispose();
+      // Drop the CPU copy of the model rather than holding it through validation
       this.#previousRoundWeights = undefined;
     }
   }
 }
 
 /** ALDP-FL implementation */
-async function applyOptimalPrivacy(
+function applyOptimalPrivacy(
   previous: WeightsContainer | undefined,
   current: WeightsContainer,
   options:
@@ -495,7 +469,7 @@ async function applyOptimalPrivacy(
   weightNormHistory: WeightNormHistory,
   totalRound: number,
   bftClippingRadius?: number,
-): Promise<WeightsContainer> {
+): WeightsContainer {
   let ret = current;
   const dpOptions = options?.differentialPrivacy;
 
@@ -531,54 +505,25 @@ async function applyOptimalPrivacy(
       sigmaMax: Math.max(...sigmas),
     });
 
-    const previousEpochWeights =
-      previous ?? current.map((w) => tf.zerosLike(w));
-    try {
-      const weightsProgress = current.sub(previousEpochWeights);
-      try {
-        const noisyProgress = await privacy.addOptimalNoise(
-          weightsProgress,
-          epsilon,
-          delta,
-          effectiveRadius,
-        );
-        try {
-          ret = previousEpochWeights.add(noisyProgress);
-        } finally {
-          noisyProgress.dispose();
-        }
-      } finally {
-        weightsProgress.dispose();
-      }
-    } finally {
-      if (previous === undefined) previousEpochWeights.dispose();
-    }
+    const previousEpochWeights = previous ?? current.zerosLike();
+    const noisyProgress = privacy.addOptimalNoise(
+      current.sub(previousEpochWeights),
+      epsilon,
+      delta,
+      effectiveRadius,
+    );
+    ret = previousEpochWeights.add(noisyProgress);
   }
   // Clipping radius for BFT if DP didn't already clip
   else if (bftClippingRadius !== undefined) {
     // might need to change the variable name
-    const previousRoundWeights =
-      previous ?? current.map((w) => tf.zerosLike(w));
-    try {
-      const weightsProgress = current.sub(previousRoundWeights);
-      try {
-        const clippedProgress = await privacy.clipNorm(
-          weightsProgress,
-          Repeat(bftClippingRadius)
-            .take(weightsProgress.weights.length)
-            .toArray(),
-        );
-        try {
-          ret = previousRoundWeights.add(clippedProgress);
-        } finally {
-          clippedProgress.dispose();
-        }
-      } finally {
-        weightsProgress.dispose();
-      }
-    } finally {
-      if (previous === undefined) previousRoundWeights.dispose();
-    }
+    const previousRoundWeights = previous ?? current.zerosLike();
+    const weightsProgress = current.sub(previousRoundWeights);
+    const clippedProgress = privacy.clipNorm(
+      weightsProgress,
+      Repeat(bftClippingRadius).take(weightsProgress.weights.length).toArray(),
+    );
+    ret = previousRoundWeights.add(clippedProgress);
   }
   return ret;
 }
