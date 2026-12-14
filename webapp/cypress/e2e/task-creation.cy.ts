@@ -41,6 +41,18 @@ it("submits with tabular task", () => {
         tensorBackend: "tfjs",
       },
     } satisfies Task<"tabular", "federated">);
+
+  cy.get("@posted")
+    .its("request.body.model")
+    .then((bytes) => {
+      expect(bytes).to.be.an("array");
+      return modelDecode(Uint8Array.from(bytes as number[]));
+    })
+    .then((model) => {
+      if (!(model instanceof TFJS)) throw new Error("expected a TFJS model");
+      expect(model.extract().metricsNames).to.include("acc"); // Current every model needs to track the accuracy
+      model.dispose();
+    });
 });
 
 for (const aggregation of [
@@ -264,21 +276,6 @@ for (const aggregation of [
       });
   });
 }
-
-it("uploads a model that reports accuracy", () => {
-  visitAndFillTabularTaskBasics("trainable-task", "trainable title");
-
-  fillRemainingTabularFieldsAndSubmit();
-
-  cy.wait("@posted")
-    .its("request.body.model")
-    .then((bytes) => modelDecode(Uint8Array.from(bytes as number[])))
-    .then((model) => {
-      if (!(model instanceof TFJS)) throw new Error("expected a TFJS model");
-      expect(model.extract().metricsNames).to.include("acc");
-      model.dispose();
-    });
-});
 
 function visitAndFillTabularTaskBasics(id: string, title: string): void {
   cy.intercept(
