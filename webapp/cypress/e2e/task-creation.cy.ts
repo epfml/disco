@@ -1,4 +1,9 @@
-import { deserializeTaskFromJSON, type Task } from "@epfml/discojs";
+import {
+  deserializeTaskFromJSON,
+  modelDecode,
+  TFJS,
+  type Task,
+} from "@epfml/discojs";
 
 import * as tf from "@tensorflow/tfjs";
 
@@ -36,6 +41,18 @@ it("submits with tabular task", () => {
         tensorBackend: "tfjs",
       },
     } satisfies Task<"tabular", "federated">);
+
+  cy.get("@posted")
+    .its("request.body.model")
+    .then((bytes) => {
+      expect(bytes).to.be.an("array");
+      return modelDecode(Uint8Array.from(bytes as number[]));
+    })
+    .then((model) => {
+      if (!(model instanceof TFJS)) throw new Error("expected a TFJS model");
+      expect(model.extract().metricsNames).to.include("acc"); // Current every model needs to track the accuracy
+      model.dispose();
+    });
 });
 
 for (const aggregation of [

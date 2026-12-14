@@ -1119,6 +1119,7 @@ async function onSubmit(form: unknown): Promise<void> {
           loaded.compile({
             loss,
             optimizer: tf.train[optimizer.name](optimizer.learningRate),
+            metrics: ["accuracy"],
           });
           model = new TFJS(task.dataType, loaded);
         } catch (e) {
