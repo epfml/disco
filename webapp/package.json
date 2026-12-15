@@ -23,7 +23,7 @@
     "cypress": "15.21.2",
     "d3": "7.9.0",
     "debug": "catalog:",
-    "driver.js": "1.4.0",
+    "driver.js": "1.14.0",
     "immutable": "catalog:",
     "pinia": "3.0.4",
     "pinia-plugin-persistedstate-2": "2.0.32",
