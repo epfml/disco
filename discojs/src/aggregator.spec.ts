@@ -43,7 +43,7 @@ for (const [name, Aggregator] of AGGREGATORS) {
       for (let i = 0; i < 3; i++)
         for (let r = 0; r < aggregator.communicationRounds; r++) {
           promises = promises.push(aggregator.getPromiseForAggregation());
-          aggregator.add(`client ${i}`, WeightsContainer.of([i]), 0, r);
+          aggregator.add(`client ${i}`, WeightsContainer.of([i]), 0, r, 1);
         }
       await Promise.all(promises);
       await results; // nothing to test
@@ -130,7 +130,7 @@ export async function communicate<A extends Aggregator>(
         throw new Error(`no contribution for ${id}`);
 
       for (const [to, payload] of agg.makePayloads(contribution)) {
-        network.get(to)?.add(id, payload, aggregationRound, r);
+        network.get(to)?.add(id, payload, aggregationRound, r, 1);
         payload.dispose();
       }
     }

@@ -21,15 +21,11 @@ const precommunicationConfigSchema = z
   })
   .transform((o) => (o.privacy === undefined ? undefined : o));
 
-// Accept {} for uniform { strategy/name, params } parsing while rejecting unknown keys
-const emptyParametersSchema = z
-  .strictObject({})
-  .transform(() => undefined)
-  .optional();
-
 const meanAggregationConfigSchema = z.strictObject({
   strategy: z.literal("mean"),
-  params: emptyParametersSchema,
+  params: z
+    .strictObject({ weightBySamples: z.boolean().default(true) })
+    .optional(), // Otherwise we would need to specify weightBySamples for all default tasks
 });
 
 const byzantineAggregationConfigSchema = z.strictObject({
