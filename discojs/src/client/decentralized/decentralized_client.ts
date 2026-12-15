@@ -304,6 +304,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
 
   override async onRoundEndCommunication(
     weights: WeightsContainer,
+    nbSamples: number,
   ): Promise<WeightsContainer> {
     if (this.aggregationResult === undefined) {
       throw new TypeError("aggregation result promise is undefined");
@@ -359,7 +360,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
       }
     }
     // Exchange weight updates with peers and return aggregated weights
-    return await this.exchangeWeightUpdates(weights);
+    return await this.exchangeWeightUpdates(weights, nbSamples);
   }
 
   /**
@@ -513,6 +514,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
 
   private async exchangeWeightUpdates(
     weights: WeightsContainer,
+    nbSamples: number,
   ): Promise<WeightsContainer> {
     if (this.aggregationResult === undefined) {
       throw new TypeError("aggregation result promise is undefined");
