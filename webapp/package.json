@@ -54,7 +54,7 @@
     "jsdom": "29.0.1",
     "server": "workspace:",
     "start-server-and-test": "3.0.13",
-    "tailwindcss": "4.3.1",
+    "tailwindcss": "4.3.5",
     "typescript": "catalog:",
     "vite": "8.1.6",
     "vitest": "catalog:",
