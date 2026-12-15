@@ -3,6 +3,7 @@ import createDebug from "debug";
 import type { Model } from "#models/index";
 import type { DataType, Network } from "#types/index";
 import type { Task } from "#task/index";
+import { isWeightedBySamples } from "#task/index";
 import type { WeightsContainer } from "#weights/index";
 import type { Aggregator } from "#aggregator/index";
 import type { RoundStatus } from "#training/types";
@@ -83,6 +84,17 @@ export abstract class Client<N extends Network> extends EventEmitter<{
     public readonly aggregator: Aggregator,
   ) {
     super();
+
+    // Making sure the task and aggregator agree on weighting by samples
+    // Federated: it avoids that a client gets crashed by the server
+    // Decentralized: it ensures that clients don't reject their contributions
+    if (
+      isWeightedBySamples(task.trainingInformation) !==
+      aggregator.weightBySamples
+    )
+      throw new Error(
+        "the task and the aggregator disagree on weighting contributions by their number of samples",
+      );
   }
 
   /**

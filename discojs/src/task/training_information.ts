@@ -202,3 +202,17 @@ export function parseAggregationConfig(
   }
   return schema.parse(config);
 }
+
+/**
+ * Whether contributions are weighted by the number of samples their node trained on.
+ */
+export function isWeightedBySamples(
+  info: Pick<TrainingInformation<DataType, Network>, "scheme" | "aggregation">,
+): boolean {
+  const config = parseAggregationConfig(info.scheme, info.aggregation);
+  return (
+    config.strategy === "mean" &&
+    // weighted by default, even when not specified
+    config.params?.weightBySamples !== false
+  );
+}
