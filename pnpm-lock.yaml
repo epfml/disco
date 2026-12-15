@@ -577,8 +577,8 @@ importers:
         specifier: 'catalog:'
         version: 4.4.3(supports-color@8.1.1)
       driver.js:
-        specifier: 1.4.0
-        version: 1.4.0
+        specifier: 1.14.0
+        version: 1.14.0
       immutable:
         specifier: 'catalog:'
         version: 5.1.8
@@ -2721,8 +2721,8 @@ packages:
     resolution: {integrity: sha512-2ZrP5B3MHHo7mXWgNxntU5DhJIvXNP4hcMBdCJsuxEWenKMdf4h6XouuKMf3Sj2SAUNBy/ajcWAVIyiOZly6rw==}
     hasBin: true
 
-  driver.js@1.4.0:
-    resolution: {integrity: sha512-Gm64jm6PmcU+si21sQhBrTAM1JvUrR0QhNmjkprNLxohOBzul9+pNHXgQaT9lW84gwg9GMLB3NZGuGolsz5uew==}
+  driver.js@1.14.0:
+    resolution: {integrity: sha512-BnCFuNU8QO2rrYiDra43Ortx6D6chqMvEMF1q3fWQfsC3xNyCX4T1P1vZDTXTxGdtcXh2v5r11hxSpNLF3DJVw==}
 
   dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
@@ -6801,7 +6801,7 @@ snapshots:
       typescript: 5.9.3
       yargs: 18.1.0
 
-  driver.js@1.4.0: {}
+  driver.js@1.14.0: {}
 
   dunder-proto@1.0.1:
     dependencies:
