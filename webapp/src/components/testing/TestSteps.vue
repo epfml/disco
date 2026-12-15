@@ -394,13 +394,15 @@ async function startTabularTest(
   model: Model<"tabular">,
   dataset: LabeledDataset["tabular"],
 ): Promise<void> {
-  const { inputColumns, outputColumn } = task.trainingInformation;
-  if (inputColumns === undefined || outputColumn === undefined)
-    throw new Error("no input and output columns but CSV needs it");
+  const { columnsInfo, outputColumnName } = task.trainingInformation;
   const labels = {
-    input: List(inputColumns),
+    input: List(
+      columnsInfo
+        .filter((columnInfo) => columnInfo.name !== outputColumnName)
+        .map((columnInfo) => columnInfo.name),
+    ),
     output: {
-      truth: `Truth_${outputColumn}`,
+      truth: `Truth_${outputColumnName}`,
       correct: "Correct",
     },
   };
@@ -413,7 +415,7 @@ async function startTabularTest(
     for await (const [row, { predicted, truth }] of dataset.zip(
       validator.test(dataset),
     )) {
-      const truth_label = row[outputColumn];
+      const truth_label = row[outputColumnName];
       if (truth_label === undefined)
         throw new Error("row doesn't have expected output column");
 

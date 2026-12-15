@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { DataType, Network } from "#types/index";
 import { Tokenizer } from "#models/index";
+import { columnInfoSchema } from "#processing/tabular";
 
 const privacySchema = z.object({
   // reduce training accuracy and improve privacy.
@@ -98,15 +99,10 @@ export namespace TrainingInformation {
       IMAGE_H: z.number().positive().int(),
     }),
     tabular: z.object({
-      // the columns to be chosen as input data for the model
-      inputColumns: z.array(z.string()),
-      // categorical columns to be chosen as input data for the model,
-      // mapped to their categories; other input columns are numerical
-      categoricalColumns: z
-        .record(z.string(), z.array(z.string().min(1)).min(1))
-        .optional(),
-      // the columns to be predicted by the model
-      outputColumn: z.string(),
+      // information about input and output columns
+      columnsInfo: z.array(columnInfoSchema).min(1),
+      // the name of the column to be predicted by the model
+      outputColumnName: z.string().trim().min(1),
     }),
     text: z.object({
       // should be set with the name of a Transformers.js pre-trained tokenizer, e.g., 'Xenova/gpt2'.

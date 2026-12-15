@@ -104,8 +104,25 @@ it("preserves CSV label mappings when forwarding image files", async () => {
 
 async function setupLabeledInput() {
   const task = await defaultTasks.titanic.getTask();
-  task.trainingInformation.inputColumns = ["Age"];
-  task.trainingInformation.outputColumn = "Survived";
+  task.trainingInformation.columnsInfo = [
+    {
+      name: "Age",
+      categories: [],
+      preprocessConfig: {
+        missing: { handling: "raise" },
+        scaling: "standardization",
+      },
+    },
+    {
+      name: "Survived",
+      categories: ["0", "1"],
+      preprocessConfig: {
+        missing: { handling: "raise" },
+        encoding: { method: "one-hot" },
+      },
+    },
+  ];
+  task.trainingInformation.outputColumnName = "Survived";
   const wrapper = shallowMount(LabeledDatasetInput, {
     props: {
       task,

@@ -59,7 +59,14 @@ watch([imageDataset, tabularSource, textSource], async () => {
       const tabularDataset = loadCSV(tabularSource.value.file);
       try {
         await validate.tabular(
-          Set(task.trainingInformation.inputColumns),
+          Set(
+            task.trainingInformation.columnsInfo
+              .filter(
+                (columnInfo) =>
+                  columnInfo.name !== task.trainingInformation.outputColumnName,
+              )
+              .map((columnInfo) => columnInfo.name),
+          ),
           tabularDataset,
         );
       } catch (e) {

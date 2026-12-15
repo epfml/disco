@@ -14,7 +14,8 @@ import { enumerate, split } from "#utils/async_iterator";
 import { EventEmitter } from "#utils/event_emitter";
 
 import * as clients from "#client/index";
-import { preprocess, computeStandardizationStats } from "#processing/index";
+import { preprocess } from "#processing/index";
+import { computeColumnStats } from "#processing/tabular";
 import * as async_iterator from "#utils/async_iterator";
 import type { GoldfishLossConfig } from "#models/implementations/gpt/config";
 import type { RoundLogs } from "#training/trainer";
@@ -400,7 +401,7 @@ export class Disco<D extends DataType, N extends Network> extends EventEmitter<{
   > {
     const { batchSize, validationSplit } = this.#task.trainingInformation;
 
-    // split raw tabular rows so that standardization stats
+    // split raw tabular rows so that preprocessing statistics
     // are fitted on the training part only
     if (this.#task.dataType === "tabular") {
       if (validationSplit === 0) return this.#preprocessDatasets(dataset);
@@ -467,7 +468,7 @@ export class Disco<D extends DataType, N extends Network> extends EventEmitter<{
   }
 
   /**
-   * Fit standardization stats of the numerical columns on the training rows
+   * Compute the statistics the tabular columns' preprocessing needs
    *
    * @returns the model metadata, undefined for non-tabular tasks
    */
@@ -476,16 +477,13 @@ export class Disco<D extends DataType, N extends Network> extends EventEmitter<{
   ): Promise<ModelMetadata | undefined> {
     if (this.#task.dataType !== "tabular") return undefined;
 
-    const { inputColumns, categoricalColumns } = this.#task.trainingInformation;
-    const categorical = new Set(Object.keys(categoricalColumns ?? {}));
-    const numericalColumns = inputColumns.filter(
-      (column) => !categorical.has(column),
-    );
+    const { columnsInfo, outputColumnName } = this.#task.trainingInformation;
 
     return {
-      tabularStandardization: await computeStandardizationStats(
+      columnStats: await computeColumnStats(
         trainingDataset as Dataset<DataFormat.Raw["tabular"]>,
-        numericalColumns,
+        columnsInfo,
+        outputColumnName,
       ),
     };
   }

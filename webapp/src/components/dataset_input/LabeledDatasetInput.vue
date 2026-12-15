@@ -49,12 +49,11 @@ watch(
     }
     if (source?.type === "tabular" && task.dataType === "tabular") {
       try {
-        const { inputColumns, outputColumn } = (
-          task as Task<"tabular", Network>
-        ).trainingInformation;
+        const { columnsInfo } = (task as Task<"tabular", Network>)
+          .trainingInformation;
         // Parse once for early feedback; the training dataset is built in the worker.
         await validate.tabular(
-          Set(inputColumns).add(outputColumn),
+          Set(columnsInfo.map((columnInfo) => columnInfo.name)),
           loadCSV(source.file),
         );
       } catch (error) {
