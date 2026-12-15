@@ -496,6 +496,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
                 decoded,
                 message.aggregationRound,
                 message.communicationRound,
+                message.nbSamples,
               );
             }
           } finally {
@@ -557,6 +558,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
                   payload,
                   aggregationRound,
                   communicationRound,
+                  nbSamples,
                 );
                 return;
               }
@@ -573,6 +575,8 @@ export class DecentralizedClient extends Client<"decentralized"> {
                 communicationRound,
                 payload: encoded,
               };
+              // The number of samples is added only if the task weights contributions by it
+              if (this.aggregator.weightBySamples) msg.nbSamples = nbSamples;
 
               peer.send(msg);
 
