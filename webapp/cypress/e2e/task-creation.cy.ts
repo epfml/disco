@@ -163,6 +163,33 @@ for (const config of [
   });
 }
 
+it("submits opting out of weighting by samples with mean aggregation", () => {
+  visitAndFillTabularTaskBasics("unweighted-task", "unweighted title");
+
+  cy.get("select[name='trainingInformation.scheme']").select("federated");
+  cy.contains("Weight contributions").find("input").uncheck();
+  fillRemainingTabularFieldsAndSubmit();
+
+  cy.wait("@posted")
+    .its("request.body.task.trainingInformation.aggregation.params")
+    .should("deep.equal", { weightBySamples: false });
+});
+
+it("does not submit weighting by samples when switching to local", () => {
+  visitAndFillTabularTaskBasics("local-task", "local title");
+
+  cy.get("select[name='trainingInformation.scheme']").select("federated");
+  cy.contains("Weight contributions").find("input").check();
+  cy.get("select[name='trainingInformation.scheme']").select("local");
+  cy.contains("Weight contributions").should("not.exist");
+
+  fillRemainingTabularFieldsAndSubmit();
+
+  cy.wait("@posted")
+    .its("request.body.task.trainingInformation.aggregation")
+    .should("not.have.property", "params");
+});
+
 it("does not submit aggregation.params when switching from byzantine to mean", () => {
   visitAndFillTabularTaskBasics(
     "aggregation-reset-task",
