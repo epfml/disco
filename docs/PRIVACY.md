@@ -14,7 +14,7 @@ In addition to the intrinsic security of federated and decentralized learning, D
 
 Differential privacy methods protect any dataset(s) used in the training of a machine learning (ML) model, from inference attacks based on the weights of the resulting ML model.
 
-The respective parameters `epsilon`, `delta`, and `clippingRadius` are available in the [task configuration](TASK.md).
+The respective parameters `epsilon`, `delta`, and `clippingRadius` are configured under `trainingInformation.precommunication.privacy` in the [task configuration](TASK.md).
 
 ### What is Differential Privacy?
 
@@ -119,7 +119,7 @@ The **secure aggregation procedure** consists of two rounds of all-to-all commun
 DISCO secure aggregation guarantees input privacy for a client's model updates. Other users will not be able to reconstruct a client's individual data or model updates, see [Bonawitz et al., 2017](https://doi.org/10.1145/3133956.3133982) for more details.
 
 It is worth noting that due to the current use of floating point arithmetic instead of finite fields implies an effect on the quantization of models. Alternatively quantized integer model weights (with scaling) can be used.
-Currently, the additive shares generated at step 2 are filled with floating-point values drawn uniformly at random from the interval `[-maxShareValue, +maxShareValue)`.
+Currently, the additive shares generated at step 2 are filled with floating-point values drawn uniformly at random from the interval `[-maxShareValue, +maxShareValue)` (configured under `trainingInformation.aggregation.params` when `strategy: "secure"`).
 
 - If `maxShareValue` is too small, privacy is lost because larger random numbers better obfuscate the secret. Indeed, for each client A, there is one other client who can construct a (1-e)-confidence-interval of size `maxShareValue*2`, where e is also monotonically increasing in `maxShareValue`.
 - However, at the same time, as `maxShareValue` increases, the reconstruction problem becomes more ill-conditioned (subtraction of very large numbers to obtain a relatively small number). Indeed, given the finite precision of floating point number representations, every order of magnitude increase in `maxShareValue` increases the expected reconstruction error by one order of magnitude.

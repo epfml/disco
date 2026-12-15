@@ -28,7 +28,7 @@ export const shakespeare: TaskProvider<"text", "decentralized"> = {
       },
       trainingInformation: {
         scheme: "decentralized",
-        aggregationStrategy: "mean",
+        aggregation: { strategy: "mean" },
         minNbOfParticipants: 2,
         maxConnectionRetry: 3,
         maxPeerConnectionTime: 60_000,

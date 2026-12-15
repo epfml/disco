@@ -44,10 +44,9 @@ describe("end-to-end federated lus_covid", () => {
         epochs: 20,
         roundDuration: 10,
         minNbOfParticipants: 3,
-        aggregationStrategy: "mean",
-        aggregationParams: undefined,
-        privacy: {
-          differentialPrivacy: {
+        aggregation: { strategy: "mean" },
+        precommunication: {
+          privacy: {
             epsilon: 50,
             delta: 1e-5,
             clippingRadius: 0.1,

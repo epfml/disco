@@ -31,8 +31,7 @@ async function makeController(): Promise<DecentralizedController<"image">> {
     trainingInformation: {
       ...baseTask.trainingInformation,
       scheme: "decentralized",
-      aggregationStrategy: "mean",
-      aggregationParams: undefined,
+      aggregation: { strategy: "mean" },
       roundDuration: 1,
       minNbOfParticipants: 2,
       maxConnectionRetry: 3,

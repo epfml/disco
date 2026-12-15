@@ -11,10 +11,9 @@ describe("end-to-end federated cifar10", () => {
       ...task,
       trainingInformation: {
         ...task.trainingInformation,
-        privacy: undefined,
+        precommunication: undefined,
         scheme: "federated",
-        aggregationStrategy: "mean",
-        aggregationParams: undefined,
+        aggregation: { strategy: "mean" },
         minNbOfParticipants: 2,
         validationSplit: 0.5,
       },

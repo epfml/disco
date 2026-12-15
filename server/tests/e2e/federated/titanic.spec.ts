@@ -42,11 +42,13 @@ describe("end-to-end federated titanic", () => {
         ...baseTask,
         trainingInformation: {
           ...baseTask.trainingInformation,
-          aggregationStrategy: "byzantine",
-          aggregationParams: {
-            clippingRadius: 10,
-            maxIterations: 1,
-            beta: 0.9,
+          aggregation: {
+            strategy: "byzantine",
+            params: {
+              clippingRadius: 10,
+              maxIterations: 1,
+              beta: 0.9,
+            },
           },
           minNbOfParticipants: 2,
         },
