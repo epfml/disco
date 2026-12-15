@@ -180,6 +180,8 @@ export class FederatedClient extends Client<"federated"> {
         payload,
         round,
       };
+      // The number of samples is added only if the task weights contributions by it
+      if (this.aggregator.weightBySamples) msg.nbSamples = nbSamples;
 
       // Need to await the resulting global model right after sending our local contribution
       // to make sure we don't miss it

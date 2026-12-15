@@ -5,6 +5,7 @@ import type {
   DataType,
   Model,
   Network,
+  Task,
   TaskProvider,
   ModelCard,
   decentralizedMessages,
@@ -204,6 +205,56 @@ describe("federated client", () => {
       expect(connection.socket.readyState).to.equal(WebSocket.CLOSED);
     });
     await client.disconnect();
+  });
+
+  it("gets the mean weighted by the number of samples when the task asks for it", async () => {
+    const baseTask = await defaultTasks.titanic.getTask();
+    const task: Task<"tabular", "federated"> = {
+      ...baseTask,
+      trainingInformation: {
+        ...baseTask.trainingInformation,
+        aggregation: { strategy: "mean", params: { weightBySamples: true } },
+      },
+    };
+    const url = await startServer(
+      [defaultModels.TitanicClassifier],
+      [{ ...defaultTasks.titanic, getTask: () => Promise.resolve(task) }],
+    );
+    // the clients refuse an aggregator not weighting by samples as the task does
+    const client1 = withoutModel(
+      new FederatedClient(
+        url,
+        task,
+        new MeanAggregator(0, 1, "absolute", true),
+      ),
+    );
+    const client2 = withoutModel(
+      new FederatedClient(
+        url,
+        task,
+        new MeanAggregator(0, 1, "absolute", true),
+      ),
+    );
+
+    try {
+      await client1.connect();
+      await client2.connect();
+      await client1.onRoundBeginCommunication();
+      await client2.onRoundBeginCommunication();
+
+      // 1 and 3 samples give shares of 0.25 and 0.75, which float32 represents exactly
+      const aggregates = await Promise.all([
+        client1.onRoundEndCommunication(WeightsContainer.of([0], [8]), 1),
+        client2.onRoundEndCommunication(WeightsContainer.of([4], [0]), 3),
+      ]);
+
+      for (const aggregate of aggregates)
+        expect(await aggregate.equals(WeightsContainer.of([3], [2]))).to.be
+          .true;
+    } finally {
+      await client1.disconnect();
+      await client2.disconnect();
+    }
   });
 
   it("fails to connect to invalid task", async () => {
