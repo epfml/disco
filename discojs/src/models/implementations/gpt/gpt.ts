@@ -3,7 +3,7 @@
  * With modifications from @peacefulotter, @lukemovement and the Disco team
  **/
 import createDebug from "debug";
-import { List, Range } from "immutable";
+import { List, Set } from "immutable";
 import * as tf from "@tensorflow/tfjs";
 
 import { WeightsContainer } from "#weights/index";
@@ -12,7 +12,9 @@ import type { DataFormat } from "#types/index";
 
 import type { BatchLogs } from "#models/logs";
 import { EpochLogs } from "#models/logs";
+import type { HookContext, TrainOptions, TrainingHook } from "#models/model";
 import { Model } from "#models/model";
+import { withBatchContext } from "#models/tfjs_step";
 import { GPTModel } from "#models/implementations/gpt/model";
 import evaluate from "#models/implementations/gpt/evaluate";
 import { DefaultGPTConfig } from "#models/implementations/gpt/config";
@@ -37,7 +39,6 @@ export class GPT extends Model<"text"> {
   readonly #contextLength: number;
   readonly #maxBatchCount: number;
   readonly #vocabSize: number;
-  #iterationCount = 0;
 
   constructor(
     partialConfig?: Partial<GPTConfig>,
@@ -55,7 +56,7 @@ export class GPT extends Model<"text"> {
     this.#vocabSize = partialConfig?.vocabSize ?? DefaultGPTConfig.vocabSize;
   }
 
-  setDebugLabel(label: string): void {
+  override setDebugLabel(label: string): void {
     this.model.setDebugLabel(label);
   }
 
@@ -63,64 +64,66 @@ export class GPT extends Model<"text"> {
     this.model.setGoldfishLoss(config);
   }
 
-  setLearningRate(lr: number): void {
+  override setLearningRate(lr: number): void {
     this.model.setLearningRate(lr);
   }
 
+  override get trainableMask(): readonly boolean[] {
+    const trainable = Set(this.model.trainableWeights);
+    return this.model.weights.map((w) => trainable.has(w));
+  }
+
   /**
-   * The GPT train methods wraps the model.fitDataset call in a for loop to act as a generator (of logs)
-   * This allows for getting logs and stopping training without callbacks.
-   *
-   * @param trainingData training dataset
-   * @param validationData validation dataset
-   * @param epochs the number of passes of the training dataset
-   * @param tracker
+   * Trains the GPT model batch by batch, yielding logs per batch so training can
+   * be stopped cleanly and wrapped with local `TrainingHook` callbacks.
    */
   override async *train(
     trainingDataset: Dataset<Batched<DataFormat.ModelEncoded["text"]>>,
     validationDataset?: Dataset<Batched<DataFormat.ModelEncoded["text"]>>,
+    options?: TrainOptions<"text">,
   ): AsyncGenerator<BatchLogs, EpochLogs> {
-    let batchesLogs = List<BatchLogs>();
-    let epochTime = performance.now();
-
-    for await (const [batch, _] of trainingDataset.zip(
-      Range(0, this.#maxBatchCount),
-    )) {
-      const batchLogs = await this.#runBatch(batch, ++this.#iterationCount);
-
-      yield batchLogs;
-      batchesLogs = batchesLogs.push(batchLogs);
-    }
-
-    const validation =
-      validationDataset && (await this.evaluate(validationDataset));
-    epochTime = performance.now() - epochTime;
-
-    return new EpochLogs(batchesLogs, epochTime, validation);
-  }
-
-  async *trainNextBatches(
-    trainingIterator: AsyncIterator<Batched<DataFormat.ModelEncoded["text"]>>,
-    maxBatchCount: number,
-    validationDataset?: Dataset<Batched<DataFormat.ModelEncoded["text"]>>,
-    setDone?: (done: boolean) => void,
-  ): AsyncGenerator<BatchLogs, EpochLogs> {
-    let batchesLogs = List<BatchLogs>();
-    let epochTime = performance.now();
-    let done = false;
-
-    for (let batchCount = 0; batchCount < maxBatchCount; batchCount++) {
-      const next = await trainingIterator.next();
-      if (next.done === true) {
-        done = true;
-        break;
-      }
-
-      const batchLogs = await this.#runBatch(
-        next.value,
-        ++this.#iterationCount,
+    const maxBatches = options?.maxBatches ?? this.#maxBatchCount;
+    const hooks = options?.hooks ?? [];
+    const baseCtx = options?.hookContext;
+    if (hooks.length > 0 && baseCtx === undefined)
+      throw new Error(
+        "hookContext is required when training hooks are provided",
       );
 
+    let batchesLogs = List<BatchLogs>();
+    let epochTime = performance.now();
+    const iter = trainingDataset[Symbol.asyncIterator]();
+
+    for (let batchIndex = 0; batchIndex < maxBatches; batchIndex++) {
+      const next = await iter.next();
+      if (next.done === true) break;
+
+      const batchCtx =
+        baseCtx !== undefined
+          ? withBatchContext(
+              baseCtx,
+              batchIndex,
+              baseCtx.batchCount + batchIndex,
+            )
+          : undefined;
+      if (batchCtx !== undefined) {
+        for (const hook of hooks) {
+          await hook.onBatchBegin?.(batchCtx);
+        }
+      }
+
+      const batchLogs = await this.#runBatch(next.value, hooks, batchCtx);
+      if (baseCtx !== undefined) {
+        const afterBatchCtx = withBatchContext(
+          baseCtx,
+          batchIndex,
+          baseCtx.batchCount + batchIndex + 1,
+        );
+        for (const hook of hooks) {
+          await hook.onBatchEnd?.(batchLogs, afterBatchCtx);
+        }
+      }
+
       yield batchLogs;
       batchesLogs = batchesLogs.push(batchLogs);
     }
@@ -128,43 +131,34 @@ export class GPT extends Model<"text"> {
     const validation =
       validationDataset && (await this.evaluate(validationDataset));
     epochTime = performance.now() - epochTime;
-    setDone?.(done);
 
     return new EpochLogs(batchesLogs, epochTime, validation);
   }
 
   async #runBatch(
     batch: Batched<DataFormat.ModelEncoded["text"]>,
-    iterationNumber: number,
+    hooks: readonly TrainingHook<"text">[],
+    hookContext?: HookContext<"text">,
   ): Promise<BatchLogs> {
-    const tfBatch = this.#batchToTF(batch);
+    const { xs, ys } = this.#batchToTF(batch);
 
-    let logs: tf.Logs | undefined;
     try {
-      await this.model.fitDataset(tf.data.array([tfBatch]), {
-        epochs: 1,
-        iterationOffset: iterationNumber - 1,
-        verbose: 0, // don't pollute
-        callbacks: {
-          onEpochEnd: (_, cur) => {
-            logs = cur;
-          },
-        },
+      const { loss, accuracy } = await this.model.trainStep(xs, ys, {
+        hooks,
+        hookContext,
       });
+      if (Number.isNaN(loss))
+        throw new Error("training loss is undefined or NaN");
+
+      return {
+        accuracy,
+        loss,
+        memoryUsage: tf.memory().numBytes / 1024 / 1024 / 1024,
+      };
     } finally {
-      tf.dispose(tfBatch);
+      xs.dispose();
+      ys.dispose();
     }
-    if (logs === undefined) throw new Error("batch didn't gave any logs");
-
-    const { loss, acc: accuracy } = logs;
-    if (loss === undefined || isNaN(loss))
-      throw new Error("training loss is undefined or NaN");
-
-    return {
-      accuracy,
-      loss,
-      memoryUsage: tf.memory().numBytes / 1024 / 1024 / 1024,
-    };
   }
 
   override async evaluate(
