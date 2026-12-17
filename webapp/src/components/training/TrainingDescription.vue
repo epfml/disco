@@ -38,6 +38,23 @@
             <th>Batch size</th>
             <td>{{ task.trainingInformation.batchSize }}</td>
           </tr>
+          <tr
+            v-if="
+              task.trainingInformation.training?.strategy?.name === 'fedprox'
+            "
+          >
+            <th>Local training strategy</th>
+            <td>
+              FedProx (μ =
+              {{ task.trainingInformation.training.strategy.params.mu }})
+            </td>
+          </tr>
+          <tr
+            v-if="task.trainingInformation.training?.learningRate !== undefined"
+          >
+            <th>Learning rate</th>
+            <td>{{ task.trainingInformation.training.learningRate }}</td>
+          </tr>
           <tr v-if="task.trainingInformation.scheme !== 'local'">
             <th>Minimum # of ready peers before aggregation</th>
             <td>{{ task.trainingInformation.minNbOfParticipants }}</td>
