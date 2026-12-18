@@ -9,6 +9,7 @@ export interface BatchLogs {
   accuracy: number;
   loss: number;
   memoryUsage: number; // GB
+  nbSamples: number; // how many samples the batch trained on
 }
 
 export class EpochLogs {
@@ -37,6 +38,11 @@ export class EpochLogs {
       accuracy: sum.accuracy / this.batches.size,
       loss: sum.loss / this.batches.size,
     };
+  }
+
+  /** Number of samples trained on during the epoch. */
+  get nbSamples(): number {
+    return this.batches.reduce((sum, batch) => sum + batch.nbSamples, 0);
   }
 
   get peakMemory(): number {

@@ -4,6 +4,7 @@ export {
   TrainingInformation,
   aggregationStrategiesFor,
   parseAggregationConfig,
+  isWeightedBySamples,
 } from "./training_information.js";
 export type {
   AggregationConfig,

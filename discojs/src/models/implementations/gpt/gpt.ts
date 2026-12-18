@@ -164,6 +164,7 @@ export class GPT extends Model<"text"> {
       accuracy,
       loss,
       memoryUsage: tf.memory().numBytes / 1024 / 1024 / 1024,
+      nbSamples: batch.size,
     };
   }
 

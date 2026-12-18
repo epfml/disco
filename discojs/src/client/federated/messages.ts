@@ -34,6 +34,9 @@ export interface SendPayload {
   type: MType.SendPayload;
   payload: serialization.Encoded;
   round: number;
+  // number of samples trained on during the round,
+  // only sent when the task weights contributions by it
+  nbSamples?: number;
 }
 export interface ReceiveServerPayload {
   type: MType.ReceiveServerPayload;
