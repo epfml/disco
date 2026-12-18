@@ -95,18 +95,20 @@ async function simulateClient(
   task: Task<"image", "decentralized">,
   aggregator: MeanAggregator | SecureAggregator,
   input: number[],
-  nbSamples: number,
   rounds: number,
+  nbSamples?: number,
 ): Promise<[WeightsContainer, Client<"decentralized">]> {
   const client = new DecentralizedClient(url, task, aggregator);
   await client.connect();
 
   // Perform multiple training rounds
   let weights = WeightsContainer.of(input);
+  const metadata =
+    nbSamples !== undefined ? { aggregation: { nbSamples } } : undefined;
   for (let r = 0; r < rounds; r++) {
     await client.onRoundBeginCommunication();
     await new Promise((resolve) => setTimeout(resolve, 1_000));
-    weights = await client.onRoundEndCommunication(weights, nbSamples);
+    weights = await client.onRoundEndCommunication(weights, metadata);
   }
 
   return [weights, client];
@@ -149,7 +151,14 @@ export async function reachDecentralizedConsensus(
           aggregatorType === "mean"
             ? new MeanAggregator(0, 1, "relative")
             : new SecureAggregator();
-        return await simulateClient(url, task, aggregator, w, 1, rounds);
+        return await simulateClient(
+          url,
+          task,
+          aggregator,
+          w,
+          rounds,
+          aggregatorType === "mean" ? 1 : undefined,
+        );
       })
       .toArray(),
   );
@@ -195,8 +204,8 @@ export async function reachWeightedDecentralizedConsensus(
           task,
           aggregator,
           weights,
-          nbSamples,
           1,
+          nbSamples,
         );
       })
       .toArray(),
