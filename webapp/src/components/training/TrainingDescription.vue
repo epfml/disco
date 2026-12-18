@@ -98,10 +98,9 @@
             <th>Contributions weighted by number of samples</th>
             <td>
               {{
-                task.trainingInformation.aggregation.params?.weightBySamples ===
-                false
-                  ? "No"
-                  : "Yes"
+                task.trainingInformation.aggregation.params.weightBySamples
+                  ? "Yes"
+                  : "No"
               }}
             </td>
           </tr>

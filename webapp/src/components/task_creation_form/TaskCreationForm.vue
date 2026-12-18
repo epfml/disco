@@ -413,10 +413,30 @@
               <!-- Mean Aggregator Parameters -->
               <FormLabel
                 v-if="aggregationStrategy === 'mean' && scheme !== 'local'"
-                v-model="weightBySamples"
                 label="Weight contributions by the number of training samples"
-                type="checkbox"
-              />
+              >
+                <FormField
+                  name="trainingInformation.aggregation.params.weightBySamples"
+                  as="select"
+                  :value="false"
+                >
+                  <option :value="false">False</option>
+                  <option :value="true">True</option>
+                </FormField>
+
+                <div
+                  v-if="weightBySamples"
+                  class="text-sm text-orange-600 dark:text-orange-400"
+                >
+                  Warning: clients will share their number of training samples
+                  with
+                  {{
+                    scheme === "decentralized"
+                      ? "the other clients"
+                      : "the server"
+                  }}.
+                </div>
+              </FormLabel>
 
               <!-- Secure Aggregator Parameters -->
               <FormLabel
@@ -775,9 +795,15 @@ const aggregationStrategies = computed(() =>
 );
 const aggregationStrategy = ref<AggregationStrategy>("mean");
 const differentialPrivacy = ref(false);
-const weightBySamples = ref(true);
 
 const form = useTemplateRef("form");
+
+/** Whether the mean aggregation field currently opts in to weighting by samples. */
+const weightBySamples = computed(
+  () =>
+    form.value?.values.trainingInformation?.aggregation?.params
+      ?.weightBySamples === true,
+);
 
 watch([dataType, form], ([dataType, form]) => {
   if (form === null) return;
@@ -814,19 +840,6 @@ window.onbeforeunload = (event) => {
 };
 
 function normalizeAggregationParams(config: unknown) {
-  // The weightBySamples box isn't a form field for display purposes,
-  // so its value is added here.
-  // Weighting is the default, so only opting out needs to be submitted
-  if (
-    !weightBySamples.value &&
-    scheme.value !== "local" &&
-    typeof config === "object" &&
-    config !== null &&
-    "strategy" in config &&
-    config.strategy === "mean"
-  )
-    return { ...config, params: { weightBySamples: false } };
-
   if (typeof config !== "object" || config === null || !("params" in config)) {
     return config;
   }

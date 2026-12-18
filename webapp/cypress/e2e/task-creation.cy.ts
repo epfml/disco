@@ -45,7 +45,7 @@ it("submits a tabular task without privacy after switching it off", () => {
       },
       trainingInformation: {
         scheme: "federated",
-        aggregation: { strategy: "mean" },
+        aggregation: { strategy: "mean", params: { weightBySamples: false } },
         epochs: 10,
         batchSize: 5,
         roundDuration: 2,
@@ -163,11 +163,35 @@ for (const config of [
   });
 }
 
-it("submits opting out of weighting by samples with mean aggregation", () => {
-  visitAndFillTabularTaskBasics("unweighted-task", "unweighted title");
+it("submits opting in to weighting by samples with mean aggregation", () => {
+  visitAndFillTabularTaskBasics("weighted-task", "weighted title");
 
   cy.get("select[name='trainingInformation.scheme']").select("federated");
-  cy.contains("Weight contributions").find("input").uncheck();
+  cy.contains("Warning: clients will share").should("not.exist");
+  cy.get(
+    "select[name='trainingInformation.aggregation.params.weightBySamples']",
+  ).select("True");
+  cy.contains("training samples with the server").should("be.visible");
+  cy.get("select[name='trainingInformation.scheme']").select("decentralized");
+  cy.contains("training samples with the other clients").should("be.visible");
+  cy.get("select[name='trainingInformation.scheme']").select("federated");
+  fillRemainingTabularFieldsAndSubmit();
+
+  cy.wait("@posted")
+    .its("request.body.task.trainingInformation.aggregation.params")
+    .should("deep.equal", { weightBySamples: true });
+});
+
+it("does not submit weighting by samples when switching to local", () => {
+  visitAndFillTabularTaskBasics("local-task", "local title");
+
+  cy.get("select[name='trainingInformation.scheme']").select("federated");
+  cy.get(
+    "select[name='trainingInformation.aggregation.params.weightBySamples']",
+  ).select("True");
+  cy.get("select[name='trainingInformation.scheme']").select("local");
+  cy.contains("Weight contributions").should("not.exist");
+
   fillRemainingTabularFieldsAndSubmit();
 
   cy.wait("@posted")
@@ -175,22 +199,7 @@ it("submits opting out of weighting by samples with mean aggregation", () => {
     .should("deep.equal", { weightBySamples: false });
 });
 
-it("does not submit weighting by samples when switching to local", () => {
-  visitAndFillTabularTaskBasics("local-task", "local title");
-
-  cy.get("select[name='trainingInformation.scheme']").select("federated");
-  cy.contains("Weight contributions").find("input").check();
-  cy.get("select[name='trainingInformation.scheme']").select("local");
-  cy.contains("Weight contributions").should("not.exist");
-
-  fillRemainingTabularFieldsAndSubmit();
-
-  cy.wait("@posted")
-    .its("request.body.task.trainingInformation.aggregation")
-    .should("not.have.property", "params");
-});
-
-it("does not submit aggregation.params when switching from byzantine to mean", () => {
+it("does not submit the byzantine params when switching from byzantine to mean", () => {
   visitAndFillTabularTaskBasics(
     "aggregation-reset-task",
     "aggregation reset title",
@@ -220,8 +229,8 @@ it("does not submit aggregation.params when switching from byzantine to mean", (
   fillRemainingTabularFieldsAndSubmit();
 
   cy.wait("@posted")
-    .its("request.body.task.trainingInformation.aggregation")
-    .should("not.have.property", "params");
+    .its("request.body.task.trainingInformation.aggregation.params")
+    .should("deep.equal", { weightBySamples: false });
 
   cy.get("@posted")
     .its("request.body.task")
@@ -239,7 +248,7 @@ it("does not submit aggregation.params when switching from byzantine to mean", (
       },
       trainingInformation: {
         scheme: "federated",
-        aggregation: { strategy: "mean" },
+        aggregation: { strategy: "mean", params: { weightBySamples: false } },
         epochs: 10,
         batchSize: 5,
         roundDuration: 2,
