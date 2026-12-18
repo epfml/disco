@@ -12,6 +12,7 @@ import { EventEmitter } from "#utils/event_emitter";
 import { modelDecode } from "#serialization/index";
 
 import type { EventConnection } from "#client/event_connection";
+import type { RoundMetadata } from "#client/metadata";
 import type { NodeID } from "#client/types";
 import { MType } from "#client/mtype";
 import { abortable, shortenId } from "#client/utils";
@@ -105,12 +106,12 @@ export abstract class Client<N extends Network> extends EventEmitter<{
   /**
    * Communication callback called the end of every training round.
    * @param weights The local weight update resulting for the current local training round
-   * @param nbSamples The number of samples trained on during the current local training round
+   * @param metadata Optional per-round metadata carried alongside the weights
    * @returns aggregated weights or the local weights upon error
    */
   abstract onRoundEndCommunication(
     weights: WeightsContainer,
-    nbSamples: number,
+    metadata?: RoundMetadata,
   ): Promise<WeightsContainer>;
 
   /**

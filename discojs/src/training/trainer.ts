@@ -8,7 +8,7 @@ import type { PrivacyConfig, Task } from "#task/index";
 
 import type { BatchLogs, EpochLogs, ValidationMetrics } from "#models/index";
 import { WeightsContainer } from "#weights/index";
-import type { Client } from "#client/index";
+import type { Client, RoundMetadata } from "#client/index";
 
 import * as async_iterator from "#utils/async_iterator";
 import * as privacy from "#root/privacy";
@@ -440,9 +440,15 @@ export class Trainer<D extends DataType, N extends Network> {
         disposeRoundWeightsAfterSend = true;
       }
 
+      // Attach sample-count metadata only when the aggregator weights by it,
+      // so unweighted sessions do not disclose local dataset sizes on the wire.
+      const metadata: RoundMetadata | undefined = this.#client.aggregator
+        .weightBySamples
+        ? { aggregation: { strategy: "mean", nbSamples } }
+        : undefined;
       const networkWeights = await this.#client.onRoundEndCommunication(
         roundWeights,
-        nbSamples,
+        metadata,
       );
       try {
         this.model.weights = networkWeights;

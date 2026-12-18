@@ -24,8 +24,9 @@ export {
   mtype,
   federatedMessages,
   decentralizedMessages,
+  roundMetadataSchema,
 } from "./client/index.js";
-export type { Client, NodeID } from "./client/index.js";
+export type { Client, NodeID, RoundMetadata } from "./client/index.js";
 
 export { WeightsContainer, avg } from "./weights/index.js";
 
