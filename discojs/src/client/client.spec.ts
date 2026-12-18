@@ -7,9 +7,9 @@ import { titanic } from "#root/default_tasks/titanic";
 describe("client", () => {
   it("rejects an aggregator disagreeing with the task on weighting by samples", async () => {
     const url = new URL("http://localhost"); // never connected to
-    const task = await titanic.getTask(); // weights by samples by default
-    const unweighted = new MeanAggregator(0, 1, "absolute", false);
+    const task = await titanic.getTask(); // does not weight by samples by default
+    const weighted = new MeanAggregator(0, 1, "absolute", true);
 
-    expect(() => new FederatedClient(url, task, unweighted)).to.throw();
+    expect(() => new FederatedClient(url, task, weighted)).to.throw();
   });
 });

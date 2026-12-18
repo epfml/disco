@@ -273,7 +273,7 @@ export async function lusCovidDecentralized(
     trainingInformation: {
       ...baseTask.trainingInformation,
       scheme: "decentralized",
-      aggregation: { strategy: "mean" },
+      aggregation: { strategy: "mean", params: { weightBySamples: false } },
       roundDuration: 1,
       minNbOfParticipants: 2,
       maxConnectionRetry: 3,

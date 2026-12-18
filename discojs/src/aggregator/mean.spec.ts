@@ -19,7 +19,7 @@ function weightedAggregator(): MeanAggregator {
 
 describe("mean aggregator", () => {
   it("updates only within round cutoff", async () => {
-    const aggregator = new MeanAggregator(1, 1, "relative", false); // use a round cutoff of 1
+    const aggregator = new MeanAggregator(1, 1, "relative"); // use a round cutoff of 1
     aggregator.setNodes(Set.of("client 1"));
 
     // round 0
@@ -55,7 +55,7 @@ describe("mean aggregator", () => {
   });
 
   it("returns the mean of the weights", async () => {
-    const aggregator = new MeanAggregator(0, 2, "absolute", false);
+    const aggregator = new MeanAggregator(0, 2, "absolute");
     const [id1, id2] = ["client 1", "client 2"];
 
     aggregator.setNodes(Set.of(id1, id2));
@@ -76,7 +76,7 @@ describe("mean aggregator", () => {
   it("aggregation leaves no dangling tensors", async () => {
     const baseline = tf.memory().numTensors;
 
-    const aggregator = new MeanAggregator(0, 2, "absolute", false);
+    const aggregator = new MeanAggregator(0, 2, "absolute");
     const [id1, id2] = ["client 1", "client 2"];
     aggregator.setNodes(Set.of(id1, id2));
 
@@ -97,7 +97,7 @@ describe("mean aggregator", () => {
   });
 
   it("ignores the number of samples when not weighting by them", async () => {
-    const aggregator = new MeanAggregator(0, 1, "relative", false);
+    const aggregator = new MeanAggregator(0, 1, "relative");
     aggregator.setNodes(Set.of("client 1", "client 2"));
 
     const result = aggregator.getPromiseForAggregation();
@@ -178,21 +178,20 @@ describe("mean aggregator", () => {
 
     aggregator.setNodes(Set.of(id1, id2));
 
-    // the default aggregator weights by samples, so each contribution comes with a count
     const result1 = aggregator.getPromiseForAggregation();
-    aggregator.add(id1, WeightsContainer.of([0], [1]), 0, 0, 1);
+    aggregator.add(id1, WeightsContainer.of([0], [1]), 0);
     // Make sure that the aggregation isn't triggered
     expect(aggregator.round).equals(0);
 
     aggregator.registerNode(id2);
     const result2 = aggregator.getPromiseForAggregation();
-    aggregator.add(id2, WeightsContainer.of([2], [3]), 0, 0, 1);
+    aggregator.add(id2, WeightsContainer.of([2], [3]), 0);
     expect(await (await result1).equals(await result2)).to.be.true;
     expect(aggregator.round).equals(1); // round should be one now
   });
 
   it("can wait for an absolute number of contributions", async () => {
-    const aggregator = new MeanAggregator(0, 1, "absolute", false);
+    const aggregator = new MeanAggregator(0, 1, "absolute");
     const [id1, id2] = ["client 1", "client 2"];
     aggregator.setNodes(Set.of(id1, id2)); // register two clients
 
@@ -203,7 +202,7 @@ describe("mean aggregator", () => {
   });
 
   it("can wait for an relative number of contributions", async () => {
-    const aggregator = new MeanAggregator(0, 0.5, "relative", false);
+    const aggregator = new MeanAggregator(0, 0.5, "relative");
     const [id1, id2] = ["client 1", "client 2"];
     aggregator.setNodes(Set.of(id1, id2)); // register two clients
 
@@ -214,7 +213,7 @@ describe("mean aggregator", () => {
   });
 
   it("doesn't aggregate when not enough participants", async () => {
-    const aggregator = new MeanAggregator(0, 1, "absolute", false); // only wait for a single participant
+    const aggregator = new MeanAggregator(0, 1, "absolute"); // only wait for a single participant
     aggregator.minNbOfParticipants = 2; // However the task can specify another minimum number, here 2
     const [id1, id2] = ["client 1", "client 2"];
     aggregator.setNodes(Set.of(id1));

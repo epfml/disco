@@ -23,7 +23,7 @@ async function makeController(
     trainingInformation: {
       ...baseTask.trainingInformation,
       scheme: "decentralized",
-      aggregation: { strategy: "mean" },
+      aggregation: { strategy: "mean", params: { weightBySamples: false } },
       roundDuration: 1,
       minNbOfParticipants,
       maxConnectionRetry,

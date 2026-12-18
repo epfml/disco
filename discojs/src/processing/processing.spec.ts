@@ -23,7 +23,7 @@ describe("preprocess", () => {
       trainingInformation: {
         tensorBackend: "tfjs",
         scheme: "local",
-        aggregation: { strategy: "mean" },
+        aggregation: { strategy: "mean", params: { weightBySamples: false } },
         epochs: 1,
         roundDuration: 1,
         batchSize: 1,
@@ -60,7 +60,7 @@ describe("preprocess", () => {
       trainingInformation: {
         tensorBackend: "tfjs",
         scheme: "local",
-        aggregation: { strategy: "mean" },
+        aggregation: { strategy: "mean", params: { weightBySamples: false } },
         epochs: 1,
         roundDuration: 1,
         batchSize: 1,

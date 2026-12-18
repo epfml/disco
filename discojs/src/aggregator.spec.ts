@@ -43,7 +43,7 @@ for (const [name, Aggregator] of AGGREGATORS) {
       for (let i = 0; i < 3; i++)
         for (let r = 0; r < aggregator.communicationRounds; r++) {
           promises = promises.push(aggregator.getPromiseForAggregation());
-          aggregator.add(`client ${i}`, WeightsContainer.of([i]), 0, r, 1);
+          aggregator.add(`client ${i}`, WeightsContainer.of([i]), 0, r);
         }
       await Promise.all(promises);
       await results; // nothing to test

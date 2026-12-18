@@ -116,7 +116,7 @@ function getMultiRoundAggregator(
         roundCutOff,
         threshold,
         thresholdType,
-        aggregationConfig.params?.weightBySamples,
+        aggregationConfig.params.weightBySamples,
       );
     case "secure":
       throw new Error("secure aggregation is not a multi-round aggregator");

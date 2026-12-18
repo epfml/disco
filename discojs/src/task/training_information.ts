@@ -24,8 +24,8 @@ const precommunicationConfigSchema = z
 const meanAggregationConfigSchema = z.strictObject({
   strategy: z.literal("mean"),
   params: z
-    .strictObject({ weightBySamples: z.boolean().default(true) })
-    .optional(), // Otherwise we would need to specify weightBySamples for all default tasks
+    .strictObject({ weightBySamples: z.boolean().default(false) })
+    .default({ weightBySamples: false }),
 });
 
 const byzantineAggregationConfigSchema = z.strictObject({
@@ -210,9 +210,5 @@ export function isWeightedBySamples(
   info: Pick<TrainingInformation<DataType, Network>, "scheme" | "aggregation">,
 ): boolean {
   const config = parseAggregationConfig(info.scheme, info.aggregation);
-  return (
-    config.strategy === "mean" &&
-    // weighted by default, even when not specified
-    config.params?.weightBySamples !== false
-  );
+  return config.strategy === "mean" && config.params.weightBySamples;
 }

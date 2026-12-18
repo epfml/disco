@@ -27,7 +27,7 @@ const TASK: Task<"text", "federated"> = {
     tokenizer: await Tokenizer.from_pretrained("Xenova/gpt2"),
     tensorBackend: "gpt",
     scheme: "federated",
-    aggregation: { strategy: "mean" },
+    aggregation: { strategy: "mean", params: { weightBySamples: false } },
     minNbOfParticipants: 1,
     epochs: 1,
     batchSize: 1,

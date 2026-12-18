@@ -28,14 +28,14 @@ export class MeanAggregator extends MultiRoundAggregator {
    * By default, initializes an aggregator that waits for 100% of the nodes' contributions and that
    * only accepts contributions from the current round (drops contributions from previous rounds).
    *
-   * @param weightBySamples if true (default), each contribution counts proportionally to the
+   * @param weightBySamples (default: false) If true, each contribution counts proportionally to the
    * number of samples its node trained on, otherwise every contribution counts the same
    */
   constructor(
     roundCutoff = 0,
     threshold = 1,
     thresholdType?: ThresholdType,
-    weightBySamples = true,
+    weightBySamples = false,
   ) {
     super(roundCutoff, threshold, thresholdType);
     this.#weightBySamples = weightBySamples;

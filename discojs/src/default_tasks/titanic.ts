@@ -58,7 +58,10 @@ export const titanic: TaskProvider<"tabular", "federated"> = {
         },
         outputColumn: "Survived",
         scheme: "federated",
-        aggregation: { strategy: "mean" },
+        aggregation: {
+          strategy: "mean",
+          params: { weightBySamples: false },
+        },
         minNbOfParticipants: 2,
         tensorBackend: "tfjs",
       },
