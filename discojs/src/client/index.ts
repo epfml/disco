@@ -1,6 +1,8 @@
 export { Client } from "./client.js";
 
 export type { NodeID } from "./types.js";
+export { roundMetadataSchema } from "./metadata.js";
+export type { RoundMetadata } from "./metadata.js";
 
 export {
   messages as decentralizedMessages,

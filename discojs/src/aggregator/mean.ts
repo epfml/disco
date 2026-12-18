@@ -5,6 +5,8 @@ import type { NodeID } from "#client/types";
 import { avg as computeAvg, weightedAvg } from "#weights/index";
 
 import { AggregationStep } from "#aggregator/aggregator";
+import type { AggregationMetadata } from "#aggregator/metadata";
+import { meanAggregationMetadataSchema } from "#aggregator/metadata";
 import type { ThresholdType } from "#aggregator/multiround";
 import { MultiRoundAggregator } from "#aggregator/multiround";
 
@@ -45,20 +47,16 @@ export class MeanAggregator extends MultiRoundAggregator {
     nodeId: NodeID,
     contribution: WeightsContainer,
     _communicationRound?: number,
-    nbSamples?: number,
+    metadata?: AggregationMetadata,
   ): void {
     if (this.#weightBySamples) {
-      // Guard against invalid number of samples
-      if (
-        nbSamples === undefined ||
-        !Number.isSafeInteger(nbSamples) ||
-        nbSamples < 1
-      ) {
+      const parsed = meanAggregationMetadataSchema.safeParse(metadata);
+      if (!parsed.success) {
         throw new Error(
-          `number of samples must be a positive safe integer, got ${nbSamples}`,
+          `weighted mean aggregation requires mean metadata with a positive safe integer nbSamples`,
         );
       }
-      this.nbSamples = this.nbSamples.set(nodeId, nbSamples);
+      this.nbSamples = this.nbSamples.set(nodeId, parsed.data.nbSamples);
     }
 
     const previous = this.contributions.getIn([0, nodeId]) as

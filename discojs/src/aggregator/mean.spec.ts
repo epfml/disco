@@ -101,8 +101,12 @@ describe("mean aggregator", () => {
     aggregator.setNodes(Set.of("client 1", "client 2"));
 
     const result = aggregator.getPromiseForAggregation();
-    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, 1);
-    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, 3);
+    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, {
+      nbSamples: 1,
+    });
+    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, {
+      nbSamples: 3,
+    });
 
     expect(await WSIntoArrays(await result)).to.deep.equal([[2]]);
   });
@@ -112,8 +116,12 @@ describe("mean aggregator", () => {
     const aggregator = weightedAggregator();
 
     const result = aggregator.getPromiseForAggregation();
-    aggregator.add("client 1", WeightsContainer.of([0], [8]), 0, 0, 1);
-    aggregator.add("client 2", WeightsContainer.of([4], [0]), 0, 0, 3);
+    aggregator.add("client 1", WeightsContainer.of([0], [8]), 0, 0, {
+      nbSamples: 1,
+    });
+    aggregator.add("client 2", WeightsContainer.of([4], [0]), 0, 0, {
+      nbSamples: 3,
+    });
 
     expect(await WSIntoArrays(await result)).to.deep.equal([[3], [2]]);
   });
@@ -122,9 +130,15 @@ describe("mean aggregator", () => {
     const aggregator = weightedAggregator();
 
     const result = aggregator.getPromiseForAggregation();
-    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, 100);
-    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, 1);
-    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, 3);
+    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, {
+      nbSamples: 100,
+    });
+    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, {
+      nbSamples: 1,
+    });
+    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, {
+      nbSamples: 3,
+    });
 
     expect(await WSIntoArrays(await result)).to.deep.equal([[3]]);
   });
@@ -132,13 +146,21 @@ describe("mean aggregator", () => {
   it("doesn't reuse the number of samples of a previous round", async () => {
     const aggregator = weightedAggregator();
 
-    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, 100);
-    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, 1);
+    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, {
+      nbSamples: 100,
+    });
+    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, {
+      nbSamples: 1,
+    });
     expect(aggregator.round).to.equal(1);
 
     const result = aggregator.getPromiseForAggregation();
-    aggregator.add("client 1", WeightsContainer.of([0]), 1, 0, 1);
-    aggregator.add("client 2", WeightsContainer.of([4]), 1, 0, 3);
+    aggregator.add("client 1", WeightsContainer.of([0]), 1, 0, {
+      nbSamples: 1,
+    });
+    aggregator.add("client 2", WeightsContainer.of([4]), 1, 0, {
+      nbSamples: 3,
+    });
 
     expect(await WSIntoArrays(await result)).to.deep.equal([[3]]);
   });
@@ -151,7 +173,9 @@ describe("mean aggregator", () => {
     // MAX_SAFE_INTEGER=2**53-1, 2**53 is too large
     for (const nbSamples of [0, -1, 1.5, NaN, Infinity, 2 ** 53])
       expect(() =>
-        aggregator.add("client 1", contribution, 0, 0, nbSamples),
+        aggregator.add("client 1", contribution, 0, 0, {
+          nbSamples,
+        }),
       ).to.throw();
   });
 
@@ -163,8 +187,12 @@ describe("mean aggregator", () => {
     const contribution2 = WeightsContainer.of([4], [0]);
 
     const result = aggregator.getPromiseForAggregation();
-    aggregator.add("client 1", contribution1, 0, 0, 1);
-    aggregator.add("client 2", contribution2, 0, 0, 3);
+    aggregator.add("client 1", contribution1, 0, 0, {
+      nbSamples: 1,
+    });
+    aggregator.add("client 2", contribution2, 0, 0, {
+      nbSamples: 3,
+    });
 
     contribution1.dispose();
     contribution2.dispose();
@@ -180,13 +208,17 @@ describe("mean aggregator", () => {
 
     // the default aggregator weights by samples, so each contribution comes with a count
     const result1 = aggregator.getPromiseForAggregation();
-    aggregator.add(id1, WeightsContainer.of([0], [1]), 0, 0, 1);
+    aggregator.add(id1, WeightsContainer.of([0], [1]), 0, 0, {
+      nbSamples: 1,
+    });
     // Make sure that the aggregation isn't triggered
     expect(aggregator.round).equals(0);
 
     aggregator.registerNode(id2);
     const result2 = aggregator.getPromiseForAggregation();
-    aggregator.add(id2, WeightsContainer.of([2], [3]), 0, 0, 1);
+    aggregator.add(id2, WeightsContainer.of([2], [3]), 0, 0, {
+      nbSamples: 1,
+    });
     expect(await (await result1).equals(await result2)).to.be.true;
     expect(aggregator.round).equals(1); // round should be one now
   });
