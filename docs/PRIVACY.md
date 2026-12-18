@@ -143,7 +143,7 @@ Larger values for `maxShareValue` provide better privacy protection, while small
 
 ## Weighting contributions by number of samples
 
-A task using the `mean` aggregation strategy weights by default each client's contribution by the number of samples it trained on, unless it sets `aggregation: { strategy: "mean", params: { weightBySamples: false } }` in the [task configuration](TASK.md). This makes every client share one more piece of information about its data:
+A task using the `mean` aggregation strategy can weight each client's contribution by the number of samples it trained on, if it sets `aggregation: { strategy: "mean", params: { weightBySamples: true } }` in the [task configuration](TASK.md). This makes every client share one more piece of information about its data:
 
 - In federated learning, each client sends the number of samples it trained on during the round to the server.
 - In decentralized learning, each client sends it to the other peers of the round. The server doesn't receive it.
