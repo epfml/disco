@@ -16,6 +16,16 @@ def load_user_log(path: Path) -> pd.DataFrame:
 
     df = pd.DataFrame(logs)
 
+    # Extract accuracy from the nested metrics maps emitted by SummaryLogs (falling back to legacy columns).
+    for src, dst in [
+        ("trainingMetrics", "trainingAccuracy"),
+        ("validationMetrics", "validationAccuracy"),
+    ]:
+        if dst not in df.columns and src in df.columns:
+            df[dst] = df[src].apply(
+                lambda m: m.get("accuracy") if isinstance(m, dict) else None
+            )
+
     user_info = data.get("user", {})
     run_info = data.get("run", {})
     task_info = data.get("task", {})

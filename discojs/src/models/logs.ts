@@ -1,13 +1,13 @@
-import { List } from "immutable";
+import { List, Map } from "immutable";
 
 export interface ValidationMetrics {
-  accuracy: number;
   loss: number;
+  metrics: Map<string, number>;
 }
 
 export interface BatchLogs {
-  accuracy: number;
   loss: number;
+  metrics: Map<string, number>;
   memoryUsage: number; // GB
 }
 
@@ -24,18 +24,22 @@ export class EpochLogs {
     this.epochTime = epochTime;
   }
 
-  get training(): Record<"accuracy" | "loss", number> {
+  get training(): ValidationMetrics {
+    if (this.batches.isEmpty()) {
+      return { loss: Number.NaN, metrics: Map() };
+    }
+
     const sum = this.batches.reduce(
       (acc, batch) => ({
-        accuracy: acc.accuracy + batch.accuracy,
         loss: acc.loss + batch.loss,
+        metrics: acc.metrics.mergeWith((a, b) => a + b, batch.metrics),
       }),
-      { loss: 0, accuracy: 0 },
+      { loss: 0, metrics: Map<string, number>() },
     );
 
     return {
-      accuracy: sum.accuracy / this.batches.size,
       loss: sum.loss / this.batches.size,
+      metrics: sum.metrics.map((value) => value / this.batches.size),
     };
   }
 

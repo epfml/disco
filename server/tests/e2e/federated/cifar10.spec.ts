@@ -35,8 +35,10 @@ describe("end-to-end federated cifar10", () => {
     ]);
 
     for (const lastEpoch of [l1, l2, l3]) {
-      expect(lastEpoch.training.accuracy).to.be.greaterThan(0.4);
-      expect(lastEpoch.validation?.accuracy).to.be.greaterThan(0.4);
+      expect(lastEpoch.training.metrics.get("accuracy")).to.be.greaterThan(0.4);
+      expect(lastEpoch.validation?.metrics.get("accuracy")).to.be.greaterThan(
+        0.4,
+      );
     }
     assert.isTrue((await m1.equals(m2)) && (await m2.equals(m3)));
   });

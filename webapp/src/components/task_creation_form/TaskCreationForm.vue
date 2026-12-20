@@ -303,7 +303,7 @@
               </FormLabel>
 
               <FormLabel label="TFJS model loss" type="required">
-                <FormField name="model.loss" as="select">
+                <FormField v-model="selectedLoss" name="model.loss" as="select">
                   <option value="binaryCrossentropy">
                     binary cross-entropy
                   </option>
@@ -331,6 +331,37 @@
                   </option>
                   <option value="squaredHinge">squared hinge</option>
                 </FormField>
+              </FormLabel>
+
+              <FormLabel
+                v-if="dataType !== 'text'"
+                label="Metrics to track (in addition to loss)"
+              >
+                <div
+                  v-if="selectedLoss === undefined"
+                  class="text-sm text-gray-500"
+                >
+                  Select a loss function to choose metrics.
+                </div>
+                <div v-else class="flex flex-row flex-wrap elems-gap">
+                  <label
+                    v-for="metric in availableMetrics"
+                    :key="metric"
+                    class="flex flex-row items-center gap-2 font-normal"
+                  >
+                    <input
+                      v-model="selectedMetrics"
+                      type="checkbox"
+                      name="trainingInformation.metrics"
+                      :value="metric"
+                    />
+                    <span>{{ metricDisplayInfo(metric).label }}</span>
+                  </label>
+                </div>
+                <ErrorMessage
+                  class="text-red-600"
+                  name="trainingInformation.metrics"
+                />
               </FormLabel>
             </div>
           </div>
@@ -724,7 +755,7 @@
 import createDebug from "debug";
 import { isSet as isImmutableSet } from "immutable";
 import { storeToRefs } from "pinia";
-import { FieldArray, Form } from "vee-validate";
+import { ErrorMessage, FieldArray, Form } from "vee-validate";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import * as z from "zod";
@@ -754,6 +785,12 @@ import { useTasksStore } from "@/store";
 import FormField from "./FormField.vue";
 import FormLabel from "./FormLabel.vue";
 import FileSelection from "../dataset_input/FileSelection.vue";
+import {
+  LOSS_TO_METRICS,
+  TFJS_LOSSES,
+  metricDisplayInfo,
+  type TFJSLoss,
+} from "../training/metrics";
 
 const debug = createDebug("webapp:TaskForm");
 const router = useRouter();
@@ -767,6 +804,11 @@ const aggregationStrategies = computed(() =>
 );
 const aggregationStrategy = ref<AggregationStrategy>("mean");
 const differentialPrivacy = ref(false);
+const selectedLoss = ref<TFJSLoss>();
+const selectedMetrics = ref<string[]>([]);
+const availableMetrics = computed<readonly string[]>(() =>
+  selectedLoss.value === undefined ? [] : LOSS_TO_METRICS[selectedLoss.value],
+);
 
 const form = useTemplateRef("form");
 
@@ -796,6 +838,21 @@ watch([aggregationStrategies, form], ([strategies, form]) => {
 watch(aggregationStrategy, () => {
   if (form.value === null) return;
   form.value.setFieldValue("trainingInformation.aggregation.params", undefined);
+});
+
+watch(selectedLoss, (loss, prevLoss) => {
+  if (loss === undefined || loss === prevLoss) return;
+  const allowed: readonly string[] = LOSS_TO_METRICS[loss];
+  const kept = selectedMetrics.value.filter((metric) =>
+    allowed.includes(metric),
+  );
+  // Default to the loss's primary metric only when switching to an incompatible loss.
+  selectedMetrics.value = kept.length > 0 ? kept : [allowed[0]];
+});
+
+watch([selectedMetrics, form], ([metrics, form]) => {
+  if (form === null || selectedLoss.value === undefined) return;
+  form.setFieldValue("trainingInformation.metrics", [...metrics]);
 });
 
 // warn user on page content loss
@@ -850,22 +907,7 @@ const modelOptimizerNames = [
 const TFJSModelSchema = {
   model: z.object({
     // from https://github.com/tensorflow/tfjs/blob/master/tfjs-layers/src/losses.ts#L242
-    loss: z.enum([
-      "binaryCrossentropy",
-      "categoricalCrossentropy",
-      "categoricalHinge",
-      "cosineProximity",
-      "hinge",
-      "kullbackLeiblerDivergence",
-      "logcosh",
-      "meanAbsoluteError",
-      "meanAbsolutePercentageError",
-      "meanSquaredError",
-      "meanSquaredLogarithmicError",
-      "poisson",
-      "sparseCategoricalCrossentropy",
-      "squaredHinge",
-    ]),
+    loss: z.enum(TFJS_LOSSES),
     optimizer: z.object({
       name: z.enum(modelOptimizerNames),
       learningRate: z.number().positive(),
@@ -996,7 +1038,20 @@ const schema = z
           .and(networkTrainingFormSchema),
       }),
     ]),
-  );
+  )
+  .superRefine((data, ctx) => {
+    if (data.dataType === "text") return;
+    const allowed: readonly string[] = LOSS_TO_METRICS[data.model.loss];
+    for (const metric of data.trainingInformation.metrics ?? []) {
+      if (!allowed.includes(metric)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["trainingInformation", "metrics"],
+          message: `Metric "${metric}" is not available for loss "${data.model.loss}"`,
+        });
+      }
+    }
+  });
 
 async function onSubmit(form: unknown): Promise<void> {
   // TODO double check as @submit isn't generic vee-validate#4845
@@ -1057,7 +1112,7 @@ async function onSubmit(form: unknown): Promise<void> {
           loaded.compile({
             loss,
             optimizer: tf.train[optimizer.name](optimizer.learningRate),
-            metrics: ["accuracy"],
+            metrics: task.trainingInformation.metrics ?? [],
           });
           model = new TFJS(task.dataType, loaded);
         } catch (e) {

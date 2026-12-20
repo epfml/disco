@@ -1,4 +1,4 @@
-import type { List } from "immutable";
+import type { List, Map } from "immutable";
 import type { DataFormat } from "#types/index";
 import type { Batched, Dataset } from "#dataset/index";
 import type { Model } from "#models/index";
@@ -19,15 +19,15 @@ export type SummaryLogs = {
   round: number;
   epoch: number;
   trainingLoss: number;
-  trainingAccuracy: number;
+  trainingMetrics: Map<string, number>;
   peakMemory: number;
   epochTime: number;
   roundValidationLoss?: number;
-  roundValidationAccuracy?: number;
+  roundValidationMetrics?: Map<string, number>;
   validationLoss?: number;
-  validationAccuracy?: number;
+  validationMetrics?: Map<string, number>;
   postAggregationValidationLoss?: number;
-  postAggregationValidationAccuracy?: number;
+  postAggregationValidationMetrics?: Map<string, number>;
 };
 
 export type RoundStatus =

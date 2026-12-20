@@ -9,10 +9,35 @@ import {
   getAggregator,
   split,
 } from "@epfml/discojs";
-import type { DataType, Network, Task } from "@epfml/discojs";
+import type {
+  BatchLogs,
+  DataType,
+  Network,
+  Task,
+  ValidationMetrics,
+} from "@epfml/discojs";
 import { workerPeerFactory } from "./peer_transport";
 import { loadDataset } from "../dataset_input/source";
-import type { FromWorker, ToWorker } from "./worker_messages";
+import type {
+  FromWorker,
+  SerializedBatchLogs,
+  SerializedValidationMetrics,
+  ToWorker,
+} from "./worker_messages";
+
+function serializeMetrics(
+  metrics: ValidationMetrics,
+): SerializedValidationMetrics {
+  return { loss: metrics.loss, metrics: metrics.metrics.toObject() };
+}
+
+function serializeBatchLog(log: BatchLogs): SerializedBatchLogs {
+  return {
+    loss: log.loss,
+    metrics: log.metrics.toObject(),
+    memoryUsage: log.memoryUsage,
+  };
+}
 
 function send(message: FromWorker): void {
   const bytes =
@@ -79,7 +104,7 @@ async function train(
       for await (const epoch of roundGenerator) {
         const [epochGenerator, epochLogs] = split(epoch);
         for await (const log of epochGenerator) {
-          send({ type: "batch", log });
+          send({ type: "batch", log: serializeBatchLog(log) });
           if (stopRequested) {
             stopped = true;
             break training;
@@ -88,9 +113,12 @@ async function train(
         const log = await epochLogs;
         send({
           type: "epoch",
-          batches: log.batches.toArray(),
+          batches: log.batches.map(serializeBatchLog).toArray(),
           epochTime: log.epochTime,
-          validation: log.validation,
+          validation:
+            log.validation !== undefined
+              ? serializeMetrics(log.validation)
+              : undefined,
         });
       }
       if (stopRequested) {
@@ -101,8 +129,14 @@ async function train(
       send({
         type: "round",
         participants: log.participants,
-        preRoundValidation: log.preRoundValidation,
-        postAggregationValidation: log.postAggregationValidation,
+        preRoundValidation:
+          log.preRoundValidation !== undefined
+            ? serializeMetrics(log.preRoundValidation)
+            : undefined,
+        postAggregationValidation:
+          log.postAggregationValidation !== undefined
+            ? serializeMetrics(log.postAggregationValidation)
+            : undefined,
       });
     }
     encoded = await releaseAndEncodeModel(disco);

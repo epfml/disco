@@ -8,7 +8,7 @@ import type { WeightsContainer } from "#weights/index";
 import { Dataset } from "#dataset/index";
 import type { Logger } from "#logging/index";
 import { ConsoleLogger } from "#logging/index";
-import type { BatchLogs, EpochLogs } from "#models/index";
+import type { BatchLogs, EpochLogs, ValidationMetrics } from "#models/index";
 import { getAggregator } from "#aggregator/index";
 import { enumerate, split } from "#utils/async_iterator";
 import { EventEmitter } from "#utils/event_emitter";
@@ -38,6 +38,19 @@ interface DiscoConfig<N extends Network> {
   preprocessOnce: boolean;
 }
 
+function formatMetricsLines(
+  prefix: string,
+  metrics: ValidationMetrics,
+): string[] {
+  return [
+    `${prefix} loss: ${metrics.loss}`,
+    ...metrics.metrics
+      .entrySeq()
+      .map(([name, value]) => `${prefix} ${name}: ${value}`)
+      .toArray(),
+  ];
+}
+
 function buildSummaryLog(
   roundNum: number,
   epochNum: number,
@@ -48,16 +61,16 @@ function buildSummaryLog(
     round: roundNum,
     epoch: epochNum,
     trainingLoss: epochLogs.training.loss,
-    trainingAccuracy: epochLogs.training.accuracy,
+    trainingMetrics: epochLogs.training.metrics,
     peakMemory: epochLogs.peakMemory,
     epochTime: epochLogs.epochTime,
     roundValidationLoss: roundLogs.preRoundValidation?.loss,
-    roundValidationAccuracy: roundLogs.preRoundValidation?.accuracy,
+    roundValidationMetrics: roundLogs.preRoundValidation?.metrics,
     validationLoss: epochLogs.validation?.loss,
-    validationAccuracy: epochLogs.validation?.accuracy,
+    validationMetrics: epochLogs.validation?.metrics,
     postAggregationValidationLoss: roundLogs.postAggregationValidation?.loss,
-    postAggregationValidationAccuracy:
-      roundLogs.postAggregationValidation?.accuracy,
+    postAggregationValidationMetrics:
+      roundLogs.postAggregationValidation?.metrics,
   };
 }
 
@@ -283,8 +296,12 @@ export class Disco<D extends DataType, N extends Network> extends EventEmitter<{
         this.#logger.success(
           [
             `Round: ${roundNum}`,
-            `Initial round loss: ${roundLogs.preRoundValidation?.loss}`,
-            `Initial round accuracy: ${roundLogs.preRoundValidation?.accuracy}`,
+            ...(roundLogs.preRoundValidation !== undefined
+              ? formatMetricsLines(
+                  "Initial round",
+                  roundLogs.preRoundValidation,
+                )
+              : []),
           ].join("\n"),
         );
 
@@ -293,15 +310,14 @@ export class Disco<D extends DataType, N extends Network> extends EventEmitter<{
             [
               `Round: ${roundNum}`,
               `  Epoch: ${epochNum}`,
-              `    Training loss: ${epochLogs.training.loss}`,
-              `    Training accuracy: ${epochLogs.training.accuracy}`,
+              ...formatMetricsLines("    Training", epochLogs.training),
               `    Peak memory: ${epochLogs.peakMemory}`,
-              epochLogs.validation !== undefined
-                ? `    Pre-aggregation validation loss: ${epochLogs.validation.loss}`
-                : "",
-              epochLogs.validation !== undefined
-                ? `    Pre-aggregation validation accuracy: ${epochLogs.validation.accuracy}`
-                : "",
+              ...(epochLogs.validation !== undefined
+                ? formatMetricsLines(
+                    "    Pre-aggregation validation",
+                    epochLogs.validation,
+                  )
+                : []),
             ].join("\n"),
           );
         }
@@ -309,12 +325,12 @@ export class Disco<D extends DataType, N extends Network> extends EventEmitter<{
         this.#logger.success(
           [
             `Round: ${roundNum}`,
-            roundLogs.postAggregationValidation !== undefined
-              ? `Post-aggregation loss: ${roundLogs.postAggregationValidation.loss}`
-              : "",
-            roundLogs.postAggregationValidation
-              ? `Post-aggregation accuracy: ${roundLogs.postAggregationValidation.accuracy}`
-              : "",
+            ...(roundLogs.postAggregationValidation !== undefined
+              ? formatMetricsLines(
+                  "Post-aggregation",
+                  roundLogs.postAggregationValidation,
+                )
+              : []),
           ].join("\n"),
         );
 

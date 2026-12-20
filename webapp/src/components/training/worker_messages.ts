@@ -1,11 +1,18 @@
-import type {
-  BatchLogs,
-  RoundStatus,
-  deserializeTaskFromJSON,
-  ValidationMetrics,
-} from "@epfml/discojs";
+import type { RoundStatus, deserializeTaskFromJSON } from "@epfml/discojs";
 
 import type { DatasetSource } from "../dataset_input/source";
+
+// Plain objects are used across postMessage because structuredClone strips immutable.Map's prototype.
+export interface SerializedValidationMetrics {
+  loss: number;
+  metrics: Record<string, number>;
+}
+
+export interface SerializedBatchLogs {
+  loss: number;
+  metrics: Record<string, number>;
+  memoryUsage: number;
+}
 
 export type ToWorker =
   | {
@@ -23,18 +30,18 @@ export type FromWorker =
   | { type: "closed"; error?: string }
   | { type: "status"; status: RoundStatus }
   | { type: "participants"; count: number }
-  | { type: "batch"; log: BatchLogs }
+  | { type: "batch"; log: SerializedBatchLogs }
   | {
       type: "epoch";
-      batches: BatchLogs[];
+      batches: SerializedBatchLogs[];
       epochTime: number;
-      validation?: ValidationMetrics;
+      validation?: SerializedValidationMetrics;
     }
   | {
       type: "round";
       participants: number;
-      preRoundValidation?: ValidationMetrics;
-      postAggregationValidation?: ValidationMetrics;
+      preRoundValidation?: SerializedValidationMetrics;
+      postAggregationValidation?: SerializedValidationMetrics;
     }
   | { type: "finished"; stopped: boolean; model?: Uint8Array }
   | { type: "error"; message: string; errorName?: string; model?: Uint8Array };
