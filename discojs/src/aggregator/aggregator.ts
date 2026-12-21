@@ -3,6 +3,7 @@ import { Map, Set } from "immutable";
 
 import type { WeightsContainer } from "#weights/index";
 import type { NodeID } from "#client/types";
+import type { AggregationMetadata } from "#aggregator/metadata";
 
 import { EventEmitter } from "#utils/event_emitter";
 
@@ -104,14 +105,14 @@ export abstract class Aggregator extends EventEmitter<{
    *
    * @param nodeId The node's id
    * @param contribution The node's contribution
-   * @param nbSamples The number of samples the node trained
+   * @param metadata Optional aggregator-specific contribution metadata
    */
   add(
     nodeId: NodeID,
     contribution: WeightsContainer,
     aggregationRound: number,
     communicationRound?: number,
-    nbSamples?: number,
+    metadata?: AggregationMetadata,
   ): void {
     if (!this.isValidContribution(nodeId, aggregationRound))
       throw new Error(
@@ -123,7 +124,7 @@ export abstract class Aggregator extends EventEmitter<{
       nodeId,
       contribution,
       communicationRound ?? this.communicationRound,
-      nbSamples,
+      metadata,
     );
     // If the aggregator has enough contributions then aggregate the weights
     // and emit the 'aggregation' event
@@ -154,7 +155,7 @@ export abstract class Aggregator extends EventEmitter<{
     nodeId: NodeID,
     contribution: WeightsContainer,
     communicationRound?: number,
-    nbSamples?: number,
+    metadata?: AggregationMetadata,
   ): void;
 
   /**
