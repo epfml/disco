@@ -13,7 +13,7 @@ packages:
 catalog:
   "debug": "4.4.3"
   "immutable": "5.1.8"
-  "vitest": "4.1.12"
+  "vitest": "5.1.2"
   "zod": "4.6.7"
   "@tensorflow/tfjs": "4.22.0"
   "@tensorflow/tfjs-node": "4.22.0"
