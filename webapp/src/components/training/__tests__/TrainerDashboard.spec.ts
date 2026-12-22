@@ -130,7 +130,11 @@ it("increases accuracy when training alone", { timeout: 20_000 }, async () => {
       },
     );
     expect(
-      infos.props("rounds").last()?.epochs.last()?.training.accuracy,
+      infos
+        .props("rounds")
+        .last()
+        ?.epochs.last()
+        ?.training.metrics.get("accuracy"),
     ).toBeGreaterThan(0);
     await vi.waitFor(() => expect(infos.props("isTraining")).toBe(false), {
       timeout: 5_000,

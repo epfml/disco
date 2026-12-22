@@ -108,6 +108,7 @@
         :number-of-epochs="task.trainingInformation.epochs"
         :batches-of-epoch="batchesOfEpochLogs"
         :has-validation-data="hasValidationData"
+        :metrics="task.trainingInformation.metrics"
         :is-training="isTraining"
         :is-training-alone="isTrainingLocally"
         :nb-participants="nbParticipants"
@@ -118,7 +119,7 @@
 
 <script lang="ts" setup generic="D extends DataType">
 import createDebug from "debug";
-import { List } from "immutable";
+import { List, Map } from "immutable";
 import { computed, onUnmounted, ref, shallowRef, toRaw } from "vue";
 
 import type {
@@ -130,6 +131,7 @@ import type {
   RoundStatus,
   Task,
   Network,
+  ValidationMetrics,
 } from "@epfml/discojs";
 import {
   EpochLogs as EpochLogsClass,
@@ -144,9 +146,28 @@ import IconCard from "@/components/containers/IconCard.vue";
 import { CONFIG } from "../../config";
 import { VueSpinnerPuff, VueSpinnerGears } from "vue3-spinners";
 import { servePeerTransport } from "./peer_transport";
-import type { FromWorker, ToWorker } from "./worker_messages";
+import type {
+  FromWorker,
+  SerializedBatchLogs,
+  SerializedValidationMetrics,
+  ToWorker,
+} from "./worker_messages";
 
 import type { DatasetSource } from "../dataset_input/source";
+
+function deserializeMetrics(
+  raw: SerializedValidationMetrics,
+): ValidationMetrics {
+  return { loss: raw.loss, metrics: Map(raw.metrics) };
+}
+
+function deserializeBatchLog(raw: SerializedBatchLogs): BatchLogs {
+  return {
+    loss: raw.loss,
+    metrics: Map(raw.metrics),
+    memoryUsage: raw.memoryUsage,
+  };
+}
 
 const debug = createDebug("webapp:training:Trainer");
 const toaster = useToaster();
@@ -292,14 +313,18 @@ function initWorker(scheme: Network): {
         nbParticipants.value = message.count;
         break;
       case "batch":
-        batchesOfEpochLogs.value = batchesOfEpochLogs.value.push(message.log);
+        batchesOfEpochLogs.value = batchesOfEpochLogs.value.push(
+          deserializeBatchLog(message.log),
+        );
         break;
       case "epoch":
         epochsOfRoundLogs.value = epochsOfRoundLogs.value.push(
           new EpochLogsClass(
-            message.batches,
+            message.batches.map(deserializeBatchLog),
             message.epochTime,
-            message.validation,
+            message.validation !== undefined
+              ? deserializeMetrics(message.validation)
+              : undefined,
           ),
         );
         batchesOfEpochLogs.value = List<BatchLogs>();
@@ -307,8 +332,14 @@ function initWorker(scheme: Network): {
       case "round":
         roundsLogs.value = roundsLogs.value.push({
           participants: message.participants,
-          preRoundValidation: message.preRoundValidation,
-          postAggregationValidation: message.postAggregationValidation,
+          preRoundValidation:
+            message.preRoundValidation !== undefined
+              ? deserializeMetrics(message.preRoundValidation)
+              : undefined,
+          postAggregationValidation:
+            message.postAggregationValidation !== undefined
+              ? deserializeMetrics(message.postAggregationValidation)
+              : undefined,
           epochs: epochsOfRoundLogs.value,
         });
         epochsOfRoundLogs.value = List<EpochLogs>();

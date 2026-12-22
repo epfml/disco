@@ -79,28 +79,37 @@
           />
         </IconCard>
 
-        <!-- Training Accuracy users chart -->
-        <IconCard>
-          <template #title> Training Accuracy of the Model </template>
+        <!-- Training metric charts -->
+        <IconCard v-for="metric in displayedMetrics" :key="metric">
+          <template #title>
+            Training {{ metricDisplayInfo(metric).label }} of the Model
+          </template>
 
           <span class="text-2xl">
-            {{ percent(lastEpoch?.training.accuracy ?? 0) }}
+            {{
+              formatMetricValue(metric, lastEpoch?.training.metrics.get(metric))
+            }}
           </span>
-          <span class="text-sm"> % of training accuracy </span>
+          <span class="text-sm">
+            {{ metricUnitCaption(metric, "training") }}
+          </span>
 
           <Line
-            :options="accuracyChartsOptions"
+            :options="metricChartOptions(metric)"
             :data="{
               labels: chartsLabels,
               datasets: [
-                { label: 'Training accuracy', data: accuracySeries.training },
+                {
+                  label: `Training ${metricDisplayInfo(metric).shortLabel}`,
+                  data: metricSeries[metric]?.training ?? [],
+                },
               ],
             }"
           />
         </IconCard>
       </div>
 
-      <!-- Training and validation accuracy charts -->
+      <!-- Validation loss and metric charts -->
       <div
         v-if="hasValidationData"
         class="grid grid-cols-1 md:grid-cols-2 cards-gap"
@@ -124,23 +133,32 @@
             }"
           />
         </IconCard>
-        <!-- Validation Accuracy users chart -->
-        <IconCard>
-          <template #title> Validation Accuracy of the Model </template>
+        <!-- Validation metric charts -->
+        <IconCard v-for="metric in displayedMetrics" :key="metric">
+          <template #title>
+            Validation {{ metricDisplayInfo(metric).label }} of the Model
+          </template>
 
           <span class="text-2xl">
-            {{ percent(lastEpoch?.validation?.accuracy ?? 0) }}
+            {{
+              formatMetricValue(
+                metric,
+                lastEpoch?.validation?.metrics.get(metric),
+              )
+            }}
           </span>
-          <span class="text-sm"> % of validation accuracy </span>
+          <span class="text-sm">
+            {{ metricUnitCaption(metric, "validation") }}
+          </span>
 
           <Line
-            :options="accuracyChartsOptions"
+            :options="metricChartOptions(metric)"
             :data="{
               labels: chartsLabels,
               datasets: [
                 {
-                  label: 'Validation accuracy',
-                  data: accuracySeries.validation,
+                  label: `Validation ${metricDisplayInfo(metric).shortLabel}`,
+                  data: metricSeries[metric]?.validation ?? [],
                 },
               ],
             }"
@@ -178,6 +196,12 @@ import ModelUpdateIcon from "@/assets/svg/ModelUpdateIcon.vue";
 import PeopleIcon from "@/assets/svg/PeopleIcon.vue";
 import DropdownCard from "../containers/DropdownCard.vue";
 import { useThemeStore } from "@/store";
+import {
+  formatMetricValue,
+  metricDisplayInfo,
+  metricToDisplayValue,
+  metricUnitCaption,
+} from "./metrics";
 
 ChartJS.register(
   CategoryScale,
@@ -200,6 +224,7 @@ const props = defineProps<{
   numberOfEpochs: number;
   batchesOfEpoch: List<BatchLogs>;
   hasValidationData: boolean; // TODO infer from logs
+  metrics?: string[];
   isTrainingAlone: boolean; // Should be set to True if using the training scheme 'local'
   isTraining: boolean; // Is the user currently training a model
   nbParticipants: number; // Number of participants in the training
@@ -219,23 +244,32 @@ const allEpochs = computed<List<EpochLogs>>((oldValue) => {
 });
 const lastEpoch = computed(() => allEpochs.value.last());
 
-const accuracySeries = computed(() =>
-  allEpochs.value
-    .map((epoch) => ({
-      training: epoch.training.accuracy * 100,
-      validation: (epoch.validation?.accuracy ?? 0) * 100,
-    }))
-    .reduce(
-      ({ training, validation }, cur) => ({
-        training: training.concat([cur.training]),
-        validation: validation.concat([cur.validation]),
-      }),
-      {
-        training: [] as number[],
-        validation: [] as number[],
-      },
-    ),
-);
+const displayedMetrics = computed<string[]>(() => {
+  if (props.metrics !== undefined) return props.metrics;
+  return lastEpoch.value?.training.metrics.keySeq().toArray() ?? ["accuracy"];
+});
+
+const metricSeries = computed<
+  Record<string, { training: number[]; validation: number[] }>
+>(() => {
+  const result: Record<string, { training: number[]; validation: number[] }> =
+    {};
+  for (const name of displayedMetrics.value) {
+    result[name] = {
+      training: allEpochs.value
+        .map((epoch) =>
+          metricToDisplayValue(name, epoch.training.metrics.get(name) ?? 0),
+        )
+        .toArray(),
+      validation: allEpochs.value
+        .map((epoch) =>
+          metricToDisplayValue(name, epoch.validation?.metrics.get(name) ?? 0),
+        )
+        .toArray(),
+    };
+  }
+  return result;
+});
 const lossSeries = computed(() =>
   allEpochs.value
     .map((epoch) => ({
@@ -302,28 +336,47 @@ const commonChartsOptions = computed<ChartOptions<"line">>(() => ({
   },
 }));
 
-const accuracyChartsOptions = computed<ChartOptions<"line">>(() => ({
-  ...commonChartsOptions.value,
-  scales: {
-    x: {
-      grid: { display: false },
-      ticks: { color: textColor.value },
-    },
-    y: {
-      max: 100,
-      min: 0,
-      grid: { display: false },
-      ticks: { color: textColor.value },
-    },
-  },
-}));
+function buildScaledOptions(
+  values: number[],
+  options?: { yMax?: number; allowNegative?: boolean },
+): ChartOptions<"line"> {
+  const finite = values.filter(Number.isFinite);
+  if (options?.yMax !== undefined) {
+    return {
+      ...commonChartsOptions.value,
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: { color: textColor.value },
+        },
+        y: {
+          max: options.yMax,
+          min: 0,
+          grid: { display: false },
+          ticks: { color: textColor.value },
+        },
+      },
+    };
+  }
 
-const lossChartsOptions = computed<ChartOptions<"line">>(() => {
-  const maxVal = Math.max(
-    lossSeries.value.training.reduce((max, e) => Math.max(max, e), 0),
-    lossSeries.value.validation.reduce((max, e) => Math.max(max, e), 0),
-  );
-  // if Math.max returns -inf or 0, set the max to 10 arbitrarily
+  if (options?.allowNegative && finite.some((v) => v < 0)) {
+    return {
+      ...commonChartsOptions.value,
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: { color: textColor.value },
+        },
+        y: {
+          grid: { display: false },
+          ticks: { color: textColor.value },
+        },
+      },
+    };
+  }
+
+  const maxVal = finite.reduce((max, v) => Math.max(max, v), 0);
+  // if no positive values were logged yet, set the max to 10 arbitrarily
   const yAxisMax = maxVal > 0 ? maxVal : 10;
 
   return {
@@ -341,11 +394,23 @@ const lossChartsOptions = computed<ChartOptions<"line">>(() => {
       },
     },
   };
-});
-
-function percent(n: number): string {
-  return (n * 100).toFixed(2);
 }
+
+function metricChartOptions(name: string): ChartOptions<"line"> {
+  const info = metricDisplayInfo(name);
+  const series = metricSeries.value[name];
+  return buildScaledOptions(
+    [...(series?.training ?? []), ...(series?.validation ?? [])],
+    { yMax: info.yMax, allowNegative: info.allowNegative },
+  );
+}
+
+const lossChartsOptions = computed<ChartOptions<"line">>(() =>
+  buildScaledOptions([
+    ...lossSeries.value.training,
+    ...lossSeries.value.validation,
+  ]),
+);
 
 // Function to toggle the advanced information
 function toggleAdvancedInfo(): void {

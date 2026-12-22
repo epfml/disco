@@ -5,10 +5,20 @@ import type { Dataset, Batched } from "#dataset/index";
 import type { DataFormat, DataType } from "#types/index";
 import { WeightsContainer } from "#weights/index";
 
-import type { BatchLogs } from "#models/logs";
+import type { BatchLogs, ValidationMetrics } from "#models/logs";
 import { Model } from "#models/model";
 import type { ModelMetadata } from "#models/model";
 import { EpochLogs } from "#models/logs";
+
+// TFJS rewrites these compile() metric names in model.metricsNames and fit() history.
+const TFJS_METRIC_ALIASES = Map<string, string>({
+  acc: "accuracy",
+  ce: "crossentropy",
+});
+
+function normalizeMetricName(name: string): string {
+  return TFJS_METRIC_ALIASES.get(name) ?? name;
+}
 
 type Serialized<D extends DataType> = [D, tf.io.ModelArtifacts, ModelMetadata?];
 
@@ -72,20 +82,26 @@ export class TFJS<D extends "image" | "tabular"> extends Model<D> {
         verbose: 0, // don't pollute
       });
 
-      const { loss: losses, acc: accuracies } = history;
+      const { loss: losses, ...rawMetrics } = history;
       if (
         losses === undefined ||
-        accuracies === undefined ||
         typeof losses[0] !== "number" ||
-        typeof accuracies[0] !== "number" ||
-        isNaN(losses[0]) ||
-        isNaN(accuracies[0])
+        Number.isNaN(losses[0])
       )
-        throw new Error("training loss or accuracy is undefined or NaN");
+        throw new Error("training loss is undefined or NaN");
+
+      const metrics = Map<string, number>().withMutations((map) => {
+        for (const [name, values] of Object.entries(rawMetrics)) {
+          const value = values[0];
+          if (typeof value !== "number" || Number.isNaN(value))
+            throw new Error(`training metric "${name}" is undefined or NaN`);
+          map.set(normalizeMetricName(name), value);
+        }
+      });
 
       return {
-        accuracy: accuracies[0],
         loss: losses[0],
+        metrics,
         memoryUsage: tf.memory().numBytes / 1024 / 1024 / 1024,
       };
     } finally {
@@ -96,7 +112,7 @@ export class TFJS<D extends "image" | "tabular"> extends Model<D> {
 
   override async evaluate(
     dataset: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
-  ): Promise<Record<"accuracy" | "loss", number>> {
+  ): Promise<ValidationMetrics> {
     const evaluation = await this.model.evaluateDataset(
       tf.data.generator(
         async function* (this: TFJS<D>) {
@@ -120,14 +136,14 @@ export class TFJS<D extends "image" | "tabular"> extends Model<D> {
       tf.dispose(evaluation);
     }
 
-    const [accuracy, loss] = [
-      metricToValue.get("acc"),
-      metricToValue.get("loss"),
-    ];
-    if (accuracy === undefined || loss === undefined)
-      throw new Error("some needed metrics are missing");
+    const loss = metricToValue.get("loss");
+    if (loss === undefined)
+      throw new Error("evaluation loss metric is missing");
 
-    return { accuracy, loss };
+    return {
+      loss,
+      metrics: metricToValue.delete("loss").mapKeys(normalizeMetricName),
+    };
   }
 
   override async predict(

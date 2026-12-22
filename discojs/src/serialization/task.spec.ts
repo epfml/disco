@@ -51,3 +51,35 @@ describe("legacy field rejection", () => {
     );
   });
 });
+
+describe("metrics field", () => {
+  it.each([undefined, [], ["mae", "mse"]])(
+    "roundtrips trainingInformation.metrics = %j",
+    async (metrics) => {
+      const base = await defaultTasks.titanic.getTask();
+      const task = {
+        ...base,
+        trainingInformation: {
+          ...base.trainingInformation,
+          ...(metrics !== undefined ? { metrics } : {}),
+        },
+      };
+
+      const deserialized = await deserializeFromJSON(serializeToJSON(task));
+      expect(deserialized.trainingInformation.metrics).toEqual(metrics);
+    },
+  );
+
+  it("rejects duplicate metrics", async () => {
+    const base = await defaultTasks.titanic.getTask();
+    const task = {
+      ...base,
+      trainingInformation: {
+        ...base.trainingInformation,
+        metrics: ["mae", "mae"],
+      },
+    };
+
+    expect(() => Task.schema.parse(task)).toThrow(/unique/);
+  });
+});

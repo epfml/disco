@@ -38,6 +38,16 @@
             <th>Batch size</th>
             <td>{{ task.trainingInformation.batchSize }}</td>
           </tr>
+          <tr v-if="task.trainingInformation.metrics !== undefined">
+            <th>Metrics</th>
+            <td>
+              {{
+                task.trainingInformation.metrics.length > 0
+                  ? task.trainingInformation.metrics.join(", ")
+                  : "Loss only"
+              }}
+            </td>
+          </tr>
           <tr v-if="task.trainingInformation.scheme !== 'local'">
             <th>Minimum # of ready peers before aggregation</th>
             <td>{{ task.trainingInformation.minNbOfParticipants }}</td>

@@ -3,14 +3,14 @@
  * With modifications from @peacefulotter, @lukemovement and the Disco team
  **/
 import createDebug from "debug";
-import { List, Range } from "immutable";
+import { List, Map, Range } from "immutable";
 import * as tf from "@tensorflow/tfjs";
 
 import { WeightsContainer } from "#weights/index";
 import type { Dataset, Batched } from "#dataset/index";
 import type { DataFormat } from "#types/index";
 
-import type { BatchLogs } from "#models/logs";
+import type { BatchLogs, ValidationMetrics } from "#models/logs";
 import { EpochLogs } from "#models/logs";
 import { Model } from "#models/model";
 import { GPTModel } from "#models/implementations/gpt/model";
@@ -161,15 +161,15 @@ export class GPT extends Model<"text"> {
       throw new Error("training loss is undefined or NaN");
 
     return {
-      accuracy,
       loss,
+      metrics: Map({ accuracy }),
       memoryUsage: tf.memory().numBytes / 1024 / 1024 / 1024,
     };
   }
 
   override async evaluate(
     dataset: Dataset<Batched<DataFormat.ModelEncoded["text"]>>,
-  ): Promise<Record<"accuracy" | "loss", number>> {
+  ): Promise<ValidationMetrics> {
     const evaluation = await evaluate(
       this.model,
       tf.data.generator(
@@ -181,8 +181,8 @@ export class GPT extends Model<"text"> {
     );
 
     return {
-      accuracy: evaluation.val_acc,
       loss: evaluation.val_loss,
+      metrics: Map({ accuracy: evaluation.val_acc }),
     };
   }
 

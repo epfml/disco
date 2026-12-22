@@ -55,6 +55,7 @@ it("submits a tabular task without privacy after switching it off", () => {
         categoricalColumns: {},
         outputColumn: "output",
         tensorBackend: "tfjs",
+        metrics: ["accuracy"],
       },
     } satisfies Task<"tabular", "federated">);
 
@@ -66,7 +67,7 @@ it("submits a tabular task without privacy after switching it off", () => {
     })
     .then((model) => {
       if (!(model instanceof TFJS)) throw new Error("expected a TFJS model");
-      expect(model.extract().metricsNames).to.include("acc"); // Current every model needs to track the accuracy
+      expect(model.extract().metricsNames).to.include("acc"); // default metric for hinge loss is accuracy
       model.dispose();
     });
 });
@@ -158,6 +159,7 @@ for (const config of [
           categoricalColumns: {},
           outputColumn: "output",
           tensorBackend: "tfjs",
+          metrics: ["accuracy"],
         },
       });
   });
@@ -222,6 +224,7 @@ it("does not submit aggregation.params when switching from byzantine to mean", (
         categoricalColumns: {},
         outputColumn: "output",
         tensorBackend: "tfjs",
+        metrics: ["accuracy"],
       },
     } satisfies Task<"tabular", "federated">);
 });
@@ -295,10 +298,90 @@ for (const config of [
           categoricalColumns: {},
           outputColumn: "output",
           tensorBackend: "tfjs",
+          metrics: ["accuracy"],
         },
       });
   });
 }
+
+it("filters metrics by loss, preserves compatible choices, and compiles them into the model", () => {
+  visitAndFillTabularTaskBasics("regression-task", "regression title");
+
+  cy.get("select[name='trainingInformation.scheme']").select("federated");
+  fillRemainingTabularFieldsAndSubmit({
+    configureLossAndMetrics() {
+      cy.get("select[name='model.loss']").select("hinge");
+      cy.get(
+        "input[name='trainingInformation.metrics'][value='accuracy']",
+      ).should("be.checked");
+
+      cy.get("select[name='model.loss']").select("meanSquaredError");
+      cy.get(
+        "input[name='trainingInformation.metrics'][value='accuracy']",
+      ).should("not.exist");
+      cy.get("input[name='trainingInformation.metrics'][value='mae']").should(
+        "be.checked",
+      );
+      cy.get("input[name='trainingInformation.metrics'][value='mse']").check();
+
+      cy.get("select[name='model.loss']").select("meanAbsoluteError");
+      cy.get("input[name='trainingInformation.metrics'][value='mae']").should(
+        "be.checked",
+      );
+      cy.get("input[name='trainingInformation.metrics'][value='mse']").should(
+        "be.checked",
+      );
+    },
+  });
+
+  cy.wait("@posted")
+    .its("request.body.task.trainingInformation.metrics")
+    .should("deep.equal", ["mae", "mse"]);
+
+  cy.get("@posted")
+    .its("request.body.model")
+    .then((bytes) => modelDecode(Uint8Array.from(bytes as number[])))
+    .then((model) => {
+      if (!(model instanceof TFJS)) throw new Error("expected a TFJS model");
+      expect(model.extract().metricsNames).to.deep.equal([
+        "loss",
+        "mae",
+        "mse",
+      ]);
+      model.dispose();
+    });
+});
+
+it("allows submitting a loss-only task with no extra metrics", () => {
+  visitAndFillTabularTaskBasics("loss-only-task", "loss only title");
+
+  cy.get("select[name='trainingInformation.scheme']").select("federated");
+  fillRemainingTabularFieldsAndSubmit({
+    configureLossAndMetrics() {
+      cy.get("select[name='model.loss']").select("meanSquaredError");
+      cy.get(
+        "input[name='trainingInformation.metrics'][value='mae']",
+      ).uncheck();
+      cy.get("input[name='trainingInformation.metrics']:checked").should(
+        "have.length",
+        0,
+      );
+    },
+  });
+
+  cy.wait("@posted")
+    .its("request.body.task.trainingInformation.metrics")
+    .should("deep.equal", []);
+
+  cy.get("@posted")
+    .its("request.body.model")
+    .then((bytes) => modelDecode(Uint8Array.from(bytes as number[])))
+    .then((model) => {
+      if (!(model instanceof TFJS)) throw new Error("expected a TFJS model");
+      expect(model.extract().metricsNames).to.deep.equal(["loss"]);
+      model.dispose();
+    });
+});
 
 function visitAndFillTabularTaskBasics(id: string, title: string): void {
   cy.intercept(
@@ -325,7 +408,9 @@ function visitAndFillTabularTaskBasics(id: string, title: string): void {
   });
 }
 
-function fillRemainingTabularFieldsAndSubmit(): void {
+function fillRemainingTabularFieldsAndSubmit(options?: {
+  configureLossAndMetrics?: () => void;
+}): void {
   cy.get("input[name='trainingInformation.epochs']").type("10");
   cy.get("input[name='trainingInformation.batchSize']").type("5");
   cy.get("input[name='trainingInformation.roundDuration']").type("2");
@@ -355,7 +440,11 @@ function fillRemainingTabularFieldsAndSubmit(): void {
         force: true, // input is hidden
       }),
     );
-  cy.get("select[name='model.loss']").select("hinge");
+  if (options?.configureLossAndMetrics !== undefined) {
+    options.configureLossAndMetrics();
+  } else {
+    cy.get("select[name='model.loss']").select("hinge");
+  }
   cy.get("select[name='model.optimizer.name']").select("sgd");
   cy.get("input[name='model.optimizer.learningRate']").type("0.01");
 

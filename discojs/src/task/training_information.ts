@@ -72,6 +72,13 @@ export namespace TrainingInformation {
     batchSize: z.number().positive().int(),
     // Tensor framework used by the model
     tensorBackend: z.enum(["gpt", "tfjs"]),
+    // Metrics tracked in addition to the loss. Optional so legacy tasks stay unchanged.
+    metrics: z
+      .array(z.string().min(1))
+      .refine((metrics) => new Set(metrics).size === metrics.length, {
+        message: "metrics must be unique",
+      })
+      .optional(),
   });
 
   export const dataTypeToSchema = {
