@@ -23,10 +23,10 @@
   "homepage": "https://github.com/epfml/disco#readme",
   "dependencies": {
     "@epfml/discojs": "workspace:",
-    "papaparse": "5.7.1"
+    "papaparse": "5.7.2"
   },
   "devDependencies": {
-    "@types/papaparse": "5.5.2",
+    "@types/papaparse": "5.5.3",
     "jsdom": "29.0.1",
     "nodemon": "3.1.14",
     "vitest": "catalog:"
