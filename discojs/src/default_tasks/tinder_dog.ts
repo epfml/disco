@@ -33,7 +33,10 @@ export const tinderDog: TaskProvider<"image", "federated"> = {
         IMAGE_W: 64,
         LABEL_LIST: ["Cute dogs", "Less cute dogs"],
         scheme: "federated",
-        aggregation: { strategy: "mean" },
+        aggregation: {
+          strategy: "mean",
+          params: { weightBySamples: false },
+        },
         minNbOfParticipants: 3,
         tensorBackend: "tfjs",
       },

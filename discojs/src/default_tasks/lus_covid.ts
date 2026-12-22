@@ -35,7 +35,10 @@ export const lusCovid: TaskProvider<"image", "federated"> = {
         IMAGE_W: 100,
         LABEL_LIST: ["COVID-Positive", "COVID-Negative"],
         scheme: "federated",
-        aggregation: { strategy: "mean" },
+        aggregation: {
+          strategy: "mean",
+          params: { weightBySamples: false },
+        },
         minNbOfParticipants: 2,
         tensorBackend: "tfjs",
       },
