@@ -271,8 +271,8 @@ importers:
         specifier: 10.0.3
         version: 10.0.3(jiti@2.7.0)(supports-color@8.1.1)
       eslint-plugin-cypress:
-        specifier: 6.2.0
-        version: 6.2.0(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1))
+        specifier: 7.3.0
+        version: 7.3.0(@typescript-eslint/parser@8.62.1(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3))(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1))
       eslint-plugin-vue:
         specifier: 10.9.2
         version: 10.9.2(@typescript-eslint/parser@8.62.1(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3))(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1))(vue-eslint-parser@10.4.1(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1))
@@ -2976,10 +2976,14 @@ packages:
     peerDependencies:
       eslint: '>=7.0.0'
 
-  eslint-plugin-cypress@6.2.0:
-    resolution: {integrity: sha512-G/8XT9Si0GaqGRVM0sgnRACCI9mbzsC4CisvaaiuJlQoCseKz6C51kq5fcC/yKmwO4dTsWCdhbgaiQtZFGSONg==}
+  eslint-plugin-cypress@7.3.0:
+    resolution: {integrity: sha512-sOQ2eCJU3Alv5Y5cNLb+1aGoP5cIWfMxgl8xqtSngYWtzvor8rgkHnvefKWx7O84F0IzAeNy2wNAoMiWEaim8g==}
     peerDependencies:
-      eslint: '>=9'
+      '@typescript-eslint/parser': '>=8'
+      eslint: '>=10'
+    peerDependenciesMeta:
+      '@typescript-eslint/parser':
+        optional: true
 
   eslint-plugin-prettier@5.5.4:
     resolution: {integrity: sha512-swNtI95SToIz05YINMA6Ox5R057IMAmWZ26GqPxusAp1TZzj+IdY9tXNWWD3vkF/wEqydCONcwjTFpxybBqZsg==}
@@ -3284,8 +3288,8 @@ packages:
     resolution: {integrity: sha512-NBcGGFbBA9s1VzD41QXDG+3++t9Mn5t1FpLdhESY6oKY4gYTFpX4wO3sqGUa0Srjtbfj3szX0RnemmrVRUdULA==}
     engines: {node: '>=10'}
 
-  globals@17.4.0:
-    resolution: {integrity: sha512-hjrNztw/VajQwOLsMNT1cbJiH2muO3OROCHnbehc8eY5JyD2gqz4AcMHPqgaOR59DjgUjYAYLeH699g/eWi2jw==}
+  globals@17.15.0:
+    resolution: {integrity: sha512-OyBOdPnzu9B2lFpums9/4wcyNHx4haAxY2X5PgO9LqCvXJgKYMMr/1y4TU7om/vTy4eYqRsVes1ZTJEJYKap8Q==}
     engines: {node: '>=18'}
 
   google-protobuf@3.21.4:
@@ -7160,10 +7164,12 @@ snapshots:
     dependencies:
       eslint: 10.0.3(jiti@2.7.0)(supports-color@8.1.1)
 
-  eslint-plugin-cypress@6.2.0(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1)):
+  eslint-plugin-cypress@7.3.0(@typescript-eslint/parser@8.62.1(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3))(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1)):
     dependencies:
       eslint: 10.0.3(jiti@2.7.0)(supports-color@8.1.1)
-      globals: 17.4.0
+      globals: 17.15.0
+    optionalDependencies:
+      '@typescript-eslint/parser': 8.62.1(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
 
   eslint-plugin-prettier@5.5.4(eslint-config-prettier@10.1.8(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1)))(eslint@10.0.3(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.6.2):
     dependencies:
@@ -7536,7 +7542,7 @@ snapshots:
     dependencies:
       ini: 2.0.0
 
-  globals@17.4.0: {}
+  globals@17.15.0: {}
 
   google-protobuf@3.21.4: {}
 
