@@ -82,6 +82,8 @@ export {
   TrainingInformation,
   aggregationStrategiesFor,
   parseAggregationConfig,
+  trainingStrategySchema,
+  TRAINING_STRATEGIES,
   pushTask,
   fetchTasks,
 } from "./task/index.js";
@@ -89,6 +91,8 @@ export type {
   TaskProvider,
   AggregationConfig,
   AggregationStrategy,
+  TrainingStrategyConfig,
+  TrainingStrategyName,
 } from "./task/index.js";
 
 export type { DataType, Network, DataFormat } from "./types/index.js";
