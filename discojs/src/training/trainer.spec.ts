@@ -6,8 +6,8 @@ import { MeanAggregator } from "#aggregator/index";
 import { Client } from "#client/client";
 import { Dataset } from "#dataset/index";
 import type { Batched } from "#dataset/index";
-import type { BatchLogs } from "#models/index";
-import { EpochLogs, Model, Tokenizer } from "#models/index";
+import type { BatchLogs, TrainOptions } from "#models/index";
+import { EpochLogs, Model, TFJS, Tokenizer } from "#models/index";
 import type { Task } from "#task/index";
 import { Disco } from "#training/disco";
 import type {
@@ -21,63 +21,63 @@ import * as async_iterator from "#utils/async_iterator";
 import { WeightsContainer } from "#weights/index";
 
 class FakeModel<D extends "tabular" | "text"> extends Model<D> {
-  readonly #weights: tf.Variable;
+  readonly #vars: tf.Variable[];
+  readonly #trainableMask?: readonly boolean[];
 
   constructor(
     readonly datatype: D,
-    initialValues: number[],
+    initialValues: number[] | number[][],
     private readonly deltaPerBatch = 1,
+    trainableMask?: readonly boolean[],
   ) {
     super();
-    this.#weights = tf.tidy(() => tf.variable(tf.tensor1d(initialValues)));
+    const groups = Array.isArray(initialValues[0])
+      ? (initialValues as number[][])
+      : [initialValues as number[]];
+    this.#vars = groups.map((values) =>
+      tf.tidy(() => tf.variable(tf.tensor1d(values))),
+    );
+    this.#trainableMask = trainableMask;
   }
 
   override get weights(): WeightsContainer {
-    return new WeightsContainer([this.#weights]);
+    return new WeightsContainer(this.#vars);
   }
 
   override set weights(weights: WeightsContainer) {
-    this.#weights.assign(weights.weights[0]);
+    weights.weights.forEach((tensor, i) => {
+      this.#vars[i].assign(tensor);
+    });
+  }
+
+  override get trainableMask(): readonly boolean[] {
+    return this.#trainableMask ?? super.trainableMask;
   }
 
   override async *train(
     dataset: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
     validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
+    options?: TrainOptions<D>,
   ): AsyncGenerator<BatchLogs, EpochLogs> {
+    const maxBatchCount = options?.maxBatches ?? Infinity;
+    const entry: BatchLogs = { loss: 0.5, accuracy: 1, memoryUsage: 0 };
+    const logs: BatchLogs[] = [];
     const iterator = dataset[Symbol.asyncIterator]();
     try {
-      return yield* this.trainNextBatches(
-        iterator,
-        Infinity,
-        validationDataset,
-      );
+      for (let i = 0; i < maxBatchCount; i++) {
+        if ((await iterator.next()).done === true) break;
+        tf.tidy(() => {
+          for (const v of this.#vars) {
+            v.assign(v.add(this.deltaPerBatch));
+          }
+        });
+        logs.push(entry);
+        yield entry;
+      }
     } finally {
       await iterator.return?.();
     }
-  }
 
-  async *trainNextBatches(
-    iterator: AsyncIterator<Batched<DataFormat.ModelEncoded[D]>>,
-    maxBatchCount: number,
-    validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
-    setDone?: (done: boolean) => void,
-  ): AsyncGenerator<BatchLogs, EpochLogs> {
-    const entry: BatchLogs = { loss: 0.5, accuracy: 1, memoryUsage: 0 };
-    const logs: BatchLogs[] = [];
-    let done = false;
-    for (let i = 0; i < maxBatchCount; i++) {
-      if ((await iterator.next()).done === true) {
-        done = true;
-        break;
-      }
-      tf.tidy(() =>
-        this.#weights.assign(this.#weights.add(this.deltaPerBatch)),
-      );
-      logs.push(entry);
-      yield entry;
-    }
-
-    setDone?.(done);
     const validation =
       validationDataset === undefined ? undefined : await this.evaluate();
     return new EpochLogs(logs, 1, validation);
@@ -92,7 +92,7 @@ class FakeModel<D extends "tabular" | "text"> extends Model<D> {
   }
 
   override dispose(): void {
-    this.#weights.dispose();
+    this.#vars.forEach((v) => v.dispose());
   }
 }
 
@@ -362,7 +362,9 @@ describe("Trainer", () => {
       await runAllRounds(trainer1, createTabularDataset(2));
 
       expect(snapshots).toHaveLength(4);
-      expect(new Set(snapshots).size).toBe(1);
+      expect(snapshots[0]).toBe(snapshots[3]);
+      expect(snapshots[1]).toBe(snapshots[2]);
+      expect(snapshots[1].weights).toEqual(snapshots[0].weights);
       expect(snapshotValuesAtEnd).toEqual([5, 6]);
       // 1 clone for roundStartWeights + 1 clone inside FakeFederatedClient.
       expect(cloneSpy).toHaveBeenCalledTimes(2);
@@ -774,4 +776,124 @@ describe("Trainer", () => {
       }
     },
   );
+
+  it("exposes a zero-copy roundStartTrainableWeights view filtered by trainableMask", async () => {
+    const baseline = tf.memory().numTensors;
+    const task = createTabularTask({ epochs: 1, roundDuration: 1 });
+    const client = new FakeFederatedClient(task);
+    const cloneSpy = vi.spyOn(WeightsContainer.prototype, "clone");
+
+    let allWeightsRef: WeightsContainer | undefined;
+    let trainableViewRef1: WeightsContainer | undefined;
+    let trainableViewRef2: WeightsContainer | undefined;
+    let trainableValues: number[][] = [];
+
+    const trainer = new Trainer(task, client, {
+      trainingHooks: [
+        {
+          onRoundBegin: async (ctx) => {
+            allWeightsRef = ctx.roundStartWeights();
+            trainableViewRef1 = ctx.roundStartTrainableWeights();
+            trainableViewRef2 = ctx.roundStartTrainableWeights();
+            trainableValues = (
+              await Promise.all(trainableViewRef1.weights.map((w) => w.data()))
+            ).map((arr) => [...arr]);
+          },
+        },
+      ],
+    });
+    trainer.model = new FakeModel("tabular", [[10], [99], [20]], 1, [
+      true,
+      false,
+      true,
+    ]);
+
+    try {
+      await runAllRounds(trainer, createTabularDataset(1));
+      assert(allWeightsRef !== undefined && trainableViewRef1 !== undefined);
+      expect(trainableViewRef1).toBe(trainableViewRef2);
+      expect(trainableViewRef1.weights).toEqual([
+        allWeightsRef.weights[0],
+        allWeightsRef.weights[2],
+      ]);
+      expect(trainableValues).toEqual([[10], [20]]);
+      // 1 clone for roundStartWeights (cached across trainable views) + 1 in FakeFederatedClient.
+      expect(cloneSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      cloneSpy.mockRestore();
+      trainer[Symbol.dispose]();
+      expect(tf.memory().numTensors).toBe(baseline);
+    }
+  });
+
+  it("drives TFJS training hooks end-to-end through Trainer without leaking tensors", async () => {
+    const baseline = tf.memory().numTensors;
+    const task = createTabularTask({ epochs: 2, roundDuration: 1 });
+    const client = new FakeFederatedClient(task);
+
+    const seenStages: string[] = [];
+    const trainer = new Trainer(task, client, {
+      trainingHooks: [
+        {
+          onRoundBegin: (ctx) => {
+            seenStages.push(`roundBegin:${ctx.clientRound}`);
+            ctx.roundStartTrainableWeights();
+          },
+          onBatchBegin: (ctx) => {
+            seenStages.push(`batchBegin:${ctx.batch}:${ctx.batchCount}`);
+          },
+          computeLoss: (baseLoss, ctx) =>
+            tf.tidy(() => {
+              const start = ctx.roundStartTrainableWeights();
+              const curr = ctx.model.trainableWeights;
+              const diff = tf.addN(
+                curr.weights.map((w, i) =>
+                  w.sub(start.weights[i]).square().sum(),
+                ),
+              );
+              return baseLoss.add(diff.mul(0.05)).asScalar();
+            }),
+          onBatchEnd: (_logs, ctx) => {
+            seenStages.push(`batchEnd:${ctx.batch}:${ctx.batchCount}`);
+          },
+          onRoundEnd: (ctx) => {
+            seenStages.push(`roundEnd:${ctx.clientRound}:${ctx.batchCount}`);
+          },
+        },
+      ],
+    });
+
+    const raw = tf.sequential({
+      layers: [
+        tf.layers.dense({ inputShape: [1], units: 1, activation: "sigmoid" }),
+      ],
+    });
+    raw.compile({
+      optimizer: "sgd",
+      loss: "binaryCrossentropy",
+      metrics: ["accuracy"],
+    });
+    trainer.model = new TFJS("tabular", raw);
+
+    try {
+      await runAllRounds(trainer, createTabularDataset(2));
+      expect(seenStages).toEqual([
+        "roundBegin:0",
+        "batchBegin:0:0",
+        "batchEnd:0:1",
+        "batchBegin:1:1",
+        "batchEnd:1:2",
+        "roundEnd:0:2",
+        "roundBegin:1",
+        "batchBegin:0:0",
+        "batchEnd:0:1",
+        "batchBegin:1:1",
+        "batchEnd:1:2",
+        "roundEnd:1:2",
+      ]);
+    } finally {
+      trainer[Symbol.dispose]();
+      expect(tf.memory().numTensors).toBe(baseline);
+    }
+  });
 });
