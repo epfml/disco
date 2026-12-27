@@ -442,7 +442,7 @@ export class Trainer<D extends DataType, N extends Network> {
 
       const networkWeights = await this.#client.onRoundEndCommunication(
         roundWeights,
-        nbSamples,
+        { nbSamples },
       );
       try {
         this.model.weights = networkWeights;
