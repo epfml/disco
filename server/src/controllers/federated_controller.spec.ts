@@ -90,7 +90,9 @@ async function contribute(
     type: MessageTypes.SendPayload,
     payload: await weightsEncode(weights),
     round,
-    nbSamples,
+    ...(nbSamples !== undefined
+      ? { metadata: { aggregation: { nbSamples } } }
+      : {}),
   });
 }
 
@@ -1098,5 +1100,24 @@ describe("Crashing a participant", () => {
           nbOfParticipants: 2,
         });
       });
+  });
+
+  it("crashes a participant sending malformed round metadata", async () => {
+    const controller = await makeController(2, true);
+    const ws1 = makeFederatedFakeWebSocket();
+    const ws2 = makeFederatedFakeWebSocket();
+
+    connect(controller, ws1);
+    connect(controller, ws2);
+
+    // Send a SendPayload with unknown metadata fields (cast to bypass compile-time checks)
+    ws1.emitMessage({
+      type: MessageTypes.SendPayload,
+      payload: await weightsEncode(DUMMY_WEIGHTS_1),
+      round: 0,
+      metadata: { unknown: true } as never,
+    });
+    await expectCrashed(ws1);
+    await expectToWaitAlone(ws2);
   });
 });
