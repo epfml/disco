@@ -1,5 +1,6 @@
 import type * as http from "node:http";
 import type {
+  Aggregator,
   Client,
   DataFormat,
   DataType,
@@ -8,6 +9,7 @@ import type {
   ModelCard,
   Network,
   RoundLogs,
+  RoundStats,
   RoundStatus,
   Task,
   TaskProvider,
@@ -86,17 +88,16 @@ export async function runFederatedUser<D extends DataType>(
 }
 
 /**
- * Makes client object to connect to server. The input array is the weights that the client will share
- * with other ready peers. The input will vary with model architecture and training data. If secure is true,
- * the client will implement secure aggregation. If it is false, it will be a clear text client.
+ * Makes a decentralized client that connects to the server and shares `input`
+ * weights with ready peers for `rounds` rounds.
  */
 async function simulateClient(
   url: URL,
   task: Task<"image", "decentralized">,
-  aggregator: MeanAggregator | SecureAggregator,
+  aggregator: Aggregator,
   input: number[],
-  nbSamples: number,
   rounds: number,
+  stats?: RoundStats,
 ): Promise<[WeightsContainer, Client<"decentralized">]> {
   const client = new DecentralizedClient(url, task, aggregator);
   await client.connect();
@@ -106,7 +107,7 @@ async function simulateClient(
   for (let r = 0; r < rounds; r++) {
     await client.onRoundBeginCommunication();
     await new Promise((resolve) => setTimeout(resolve, 1_000));
-    weights = await client.onRoundEndCommunication(weights, nbSamples);
+    weights = await client.onRoundEndCommunication(weights, stats);
   }
 
   return [weights, client];
@@ -149,7 +150,7 @@ export async function reachDecentralizedConsensus(
           aggregatorType === "mean"
             ? new MeanAggregator(0, 1, "relative")
             : new SecureAggregator();
-        return await simulateClient(url, task, aggregator, w, 1, rounds);
+        return await simulateClient(url, task, aggregator, w, rounds);
       })
       .toArray(),
   );
@@ -190,14 +191,9 @@ export async function reachWeightedDecentralizedConsensus(
     contributions
       .map(async ({ weights, nbSamples }) => {
         const aggregator = new MeanAggregator(0, 1, "relative", true);
-        return await simulateClient(
-          url,
-          task,
-          aggregator,
-          weights,
+        return await simulateClient(url, task, aggregator, weights, 1, {
           nbSamples,
-          1,
-        );
+        });
       })
       .toArray(),
   );

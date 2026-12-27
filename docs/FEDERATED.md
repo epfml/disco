@@ -51,10 +51,10 @@ sequenceDiagram
 
     rect rgb(240,240,240)
         Note over T,S: 3. Round end, sending the local update
-        T->>C: onRoundEndCommunication(weights)
+        T->>C: onRoundEndCommunication(weights, stats?)
         Note over C: waits here while there are<br/>not enough participants
         Note over C: status "updating model"
-        C->>S: SendPayload { payload, round }
+        C->>S: SendPayload { payload, round, metadata? }
     end
 
     rect rgb(240,240,240)
