@@ -12,6 +12,7 @@ import { EventEmitter } from "#utils/event_emitter";
 import { modelDecode } from "#serialization/index";
 
 import type { EventConnection } from "#client/event_connection";
+import type { RoundMetadata, RoundStats } from "#client/metadata";
 import type { NodeID } from "#client/types";
 import { MType } from "#client/mtype";
 import { abortable, shortenId } from "#client/utils";
@@ -105,13 +106,23 @@ export abstract class Client<N extends Network> extends EventEmitter<{
   /**
    * Communication callback called the end of every training round.
    * @param weights The local weight update resulting for the current local training round
-   * @param nbSamples The number of samples trained on during the current local training round
+   * @param stats Optional local round stats used to build per-round wire metadata
    * @returns aggregated weights or the local weights upon error
    */
   abstract onRoundEndCommunication(
     weights: WeightsContainer,
-    nbSamples: number,
+    stats?: RoundStats,
   ): Promise<WeightsContainer>;
+
+  /**
+   * Builds per-round wire metadata from local round stats by asking the aggregator
+   * for its contribution metadata. Returns `undefined` when no metadata is needed
+   * so nothing extra is sent on the wire.
+   */
+  protected buildRoundMetadata(stats?: RoundStats): RoundMetadata | undefined {
+    const aggregation = this.aggregator.makeMetadata(stats);
+    return aggregation !== undefined ? { aggregation } : undefined;
+  }
 
   /**
    * Handles the connection process from the client to any sort of network server.

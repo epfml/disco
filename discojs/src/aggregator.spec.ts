@@ -130,7 +130,7 @@ export async function communicate<A extends Aggregator>(
         throw new Error(`no contribution for ${id}`);
 
       for (const [to, payload] of agg.makePayloads(contribution)) {
-        network.get(to)?.add(id, payload, aggregationRound, r, 1);
+        network.get(to)?.add(id, payload, aggregationRound, r);
         payload.dispose();
       }
     }

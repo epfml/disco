@@ -63,8 +63,12 @@ describe("federated server aggregator", () => {
     aggregator.setNodes(Set.of("client 1", "client 2"));
 
     const aggregated = aggregator.getPromiseForAggregation();
-    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, 1);
-    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, 3);
+    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, {
+      nbSamples: 1,
+    });
+    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, {
+      nbSamples: 3,
+    });
 
     expect(await WeightsContainer.of([3]).equals(await aggregated)).to.be.true;
   });
