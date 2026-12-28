@@ -147,3 +147,4 @@ See `experiments/es_grid_r125_seeds.json`.
 
 1. **Training scheme (federated, decentralized)** cannot be adjusted in this JSON file. Since training schemes are bound to task objects, we must create the task separately, import it in `args.ts`, and specify the task name in test suite JSON to run the experiments with the intended training scheme.
 2. `minNbOfParticipants` cannot be adjusted in test suite JSON file. Similar to training scheme, this must be specified during task creation.
+3. The experiment tasks (`cli/src/experiment_tasks.ts`) weight each client's contribution by its number of training samples (FedAvg). With clients of the same size it is the plain mean. `"aggregatorParams": { "weightBySamples": false }` in a suite gives every client the same weight.

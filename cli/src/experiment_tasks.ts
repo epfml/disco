@@ -333,7 +333,11 @@ export function experimentTasks(
               validationSplit: 0,
               minNbOfParticipants: numberOfUsers, // all clients start the first round together
               scheme: "federated",
-              aggregation: { strategy: "mean" },
+              // FedAvg: clients with more training samples count more
+              aggregation: {
+                strategy: "mean",
+                params: { weightBySamples: true },
+              },
               tensorBackend: "tfjs",
               ...dataset.trainingInformation,
             },
