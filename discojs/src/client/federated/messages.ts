@@ -1,4 +1,5 @@
 import type * as serialization from "#serialization/index";
+import type { RoundMetadata } from "#client/metadata";
 import type { NodeID } from "#client/types";
 
 import { MType, hasMessageType } from "#client/mtype";
@@ -34,6 +35,8 @@ export interface SendPayload {
   type: MType.SendPayload;
   payload: serialization.Encoded;
   round: number;
+  // Optional per-round metadata (e.g. aggregator-specific fields)
+  metadata?: RoundMetadata;
 }
 export interface ReceiveServerPayload {
   type: MType.ReceiveServerPayload;

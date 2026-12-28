@@ -3,6 +3,7 @@ import { Map, Set } from "immutable";
 
 import type { WeightsContainer } from "#weights/index";
 import type { NodeID } from "#client/types";
+import type { AggregationMetadata, RoundStats } from "#aggregator/metadata";
 
 import { EventEmitter } from "#utils/event_emitter";
 
@@ -104,12 +105,14 @@ export abstract class Aggregator extends EventEmitter<{
    *
    * @param nodeId The node's id
    * @param contribution The node's contribution
+   * @param metadata Optional aggregator-specific contribution metadata
    */
   add(
     nodeId: NodeID,
     contribution: WeightsContainer,
     aggregationRound: number,
     communicationRound?: number,
+    metadata?: AggregationMetadata,
   ): void {
     if (!this.isValidContribution(nodeId, aggregationRound))
       throw new Error(
@@ -121,6 +124,7 @@ export abstract class Aggregator extends EventEmitter<{
       nodeId,
       contribution,
       communicationRound ?? this.communicationRound,
+      metadata,
     );
     // If the aggregator has enough contributions then aggregate the weights
     // and emit the 'aggregation' event
@@ -151,6 +155,7 @@ export abstract class Aggregator extends EventEmitter<{
     nodeId: NodeID,
     contribution: WeightsContainer,
     communicationRound?: number,
+    metadata?: AggregationMetadata,
   ): void;
 
   /**
@@ -310,5 +315,21 @@ export abstract class Aggregator extends EventEmitter<{
    */
   get communicationRound(): number {
     return this._communicationRound;
+  }
+
+  /**
+   * Builds aggregator-specific metadata to send alongside this node's contribution,
+   * or `undefined` when the aggregator requires none.
+   */
+  makeMetadata(_stats?: RoundStats): AggregationMetadata | undefined {
+    return undefined;
+  }
+
+  /**
+   * Whether contributions are weighted by the number of samples their node trained on,
+   * in which case every contribution must come with it.
+   */
+  get weightBySamples(): boolean {
+    return false;
   }
 }

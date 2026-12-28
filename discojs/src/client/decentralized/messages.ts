@@ -1,6 +1,7 @@
 import * as serialization from "#serialization/index";
 
 import { type SignalData } from "#client/decentralized/peer";
+import type { RoundMetadata } from "#client/metadata";
 import { isNodeID, type NodeID } from "#client/types";
 import { MType, hasMessageType } from "#client/mtype";
 import type {
@@ -97,6 +98,8 @@ export interface Payload {
   aggregationRound: number;
   communicationRound: number;
   payload: serialization.Encoded;
+  // Optional per-round metadata (e.g. aggregator-specific fields)
+  metadata?: RoundMetadata;
 }
 
 /// Phase 2 communication (between peers)

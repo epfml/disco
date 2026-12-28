@@ -21,15 +21,11 @@ const precommunicationConfigSchema = z
   })
   .transform((o) => (o.privacy === undefined ? undefined : o));
 
-// Accept {} for uniform { strategy/name, params } parsing while rejecting unknown keys
-const emptyParametersSchema = z
-  .strictObject({})
-  .transform(() => undefined)
-  .optional();
-
 const meanAggregationConfigSchema = z.strictObject({
   strategy: z.literal("mean"),
-  params: emptyParametersSchema,
+  params: z
+    .strictObject({ weightBySamples: z.boolean().default(false) })
+    .default({ weightBySamples: false }),
 });
 
 const byzantineAggregationConfigSchema = z.strictObject({
@@ -205,4 +201,14 @@ export function parseAggregationConfig(
     );
   }
   return schema.parse(config);
+}
+
+/**
+ * Whether contributions are weighted by the number of samples their node trained on.
+ */
+export function isWeightedBySamples(
+  info: Pick<TrainingInformation<DataType, Network>, "scheme" | "aggregation">,
+): boolean {
+  const config = parseAggregationConfig(info.scheme, info.aggregation);
+  return config.strategy === "mean" && config.params.weightBySamples;
 }

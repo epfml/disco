@@ -6,6 +6,7 @@ import type { DataType, Task, Encoded, NodeID } from "@epfml/discojs";
 import {
   mtype,
   federatedMessages,
+  roundMetadataSchema,
   weightsEncode,
   weightsDecode,
   getFederatedServerAggregator,
@@ -235,7 +236,10 @@ export class FederatedController<D extends DataType> extends TrainingController<
            * A client sends a weight update to the server
            */
           case MessageTypes.SendPayload: {
-            const { payload, round } = msg;
+            const { payload, round, metadata: rawMetadata } = msg;
+            // Validate incoming metadata before decoding weights; invalid metadata
+            // throws into the handler catch block and crashes the misbehaving client.
+            const metadata = roundMetadataSchema.optional().parse(rawMetadata);
             // This case should generally not happen under normal operation,
             // as clients should only contribute to the current round
             // and have no way to be ahead of the server's current round
@@ -270,7 +274,15 @@ export class FederatedController<D extends DataType> extends TrainingController<
                   round,
                 );
                 this.#pendingUpdateRecipients.set(clientId, ws);
-                this.#aggregator.add(clientId, weights, round);
+                // Throws on missing or invalid aggregation metadata when required
+                // by the aggregator, which will crash the client
+                this.#aggregator.add(
+                  clientId,
+                  weights,
+                  round,
+                  undefined, // the server's aggregators have a single communication round
+                  metadata?.aggregation,
+                );
                 added = true;
                 debug(
                   `Successfully added contribution from client [%s] for round ${round}`,

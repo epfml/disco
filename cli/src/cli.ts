@@ -153,12 +153,13 @@ async function runUser<D extends DataType, N extends Network>(
         );
       return begin();
     };
-    client.onRoundEndCommunication = async (weights) => {
+    client.onRoundEndCommunication = async (weights, stats) => {
       await saveWeights(
         weights,
         path.join(roundModels, `client${userIndex}_${round}.bin`),
       );
-      const global = await end(weights); // Get the aggregated global model after the round
+      // the stats hold the number of samples the weighted aggregation needs
+      const global = await end(weights, stats); // Get the aggregated global model after the round
       if (userIndex === 0)
         await saveWeights(
           global,

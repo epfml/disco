@@ -46,7 +46,10 @@ export const cifar10: TaskProvider<"image", "decentralized"> = {
           "truck",
         ],
         scheme: "decentralized",
-        aggregation: { strategy: "mean" },
+        aggregation: {
+          strategy: "mean",
+          params: { weightBySamples: false },
+        },
         precommunication: {
           privacy: {
             clippingRadius: 1,

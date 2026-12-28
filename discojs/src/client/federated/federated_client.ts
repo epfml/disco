@@ -5,6 +5,7 @@ import type { DataType } from "#types/index";
 import type { WeightsContainer } from "#weights/index";
 import { weightsEncode, weightsDecode } from "#serialization/index";
 import { Client } from "#client/client";
+import type { RoundStats } from "#client/metadata";
 import { MType, type ClientConnected } from "#client/mtype";
 import {
   sendAndWaitWithRetry,
@@ -136,10 +137,12 @@ export class FederatedClient extends Client<"federated"> {
    * 
   // NB: For now, we suppose a fully-federated setting.
    * @param weights Local weights sent to the server at the end of the local training round
+   * @param stats Optional local round stats used to build per-round wire metadata
    * @returns the new global weights sent by the server
    */
   override async onRoundEndCommunication(
     weights: WeightsContainer,
+    stats?: RoundStats,
   ): Promise<WeightsContainer> {
     if (this._ownId === undefined)
       throw new Error("no received ID from server");
@@ -173,10 +176,12 @@ export class FederatedClient extends Client<"federated"> {
         payload.byteLength,
       );
 
+      const metadata = this.buildRoundMetadata(stats);
       const msg: messages.SendPayload = {
         type: MType.SendPayload,
         payload,
         round,
+        ...(metadata !== undefined ? { metadata } : {}),
       };
 
       // Need to await the resulting global model right after sending our local contribution

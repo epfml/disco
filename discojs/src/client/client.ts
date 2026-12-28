@@ -3,6 +3,7 @@ import createDebug from "debug";
 import type { Model } from "#models/index";
 import type { DataType, Network } from "#types/index";
 import type { Task } from "#task/index";
+import { isWeightedBySamples } from "#task/index";
 import type { WeightsContainer } from "#weights/index";
 import type { Aggregator } from "#aggregator/index";
 import type { RoundStatus } from "#training/types";
@@ -11,6 +12,7 @@ import { EventEmitter } from "#utils/event_emitter";
 import { modelDecode } from "#serialization/index";
 
 import type { EventConnection } from "#client/event_connection";
+import type { RoundMetadata, RoundStats } from "#client/metadata";
 import type { NodeID } from "#client/types";
 import { MType } from "#client/mtype";
 import { abortable, shortenId } from "#client/utils";
@@ -83,6 +85,17 @@ export abstract class Client<N extends Network> extends EventEmitter<{
     public readonly aggregator: Aggregator,
   ) {
     super();
+
+    // Making sure the task and aggregator agree on weighting by samples
+    // Federated: it avoids that a client gets crashed by the server
+    // Decentralized: it ensures that clients don't reject their contributions
+    if (
+      isWeightedBySamples(task.trainingInformation) !==
+      aggregator.weightBySamples
+    )
+      throw new Error(
+        "the task and the aggregator disagree on weighting contributions by their number of samples",
+      );
   }
 
   /**
@@ -93,11 +106,23 @@ export abstract class Client<N extends Network> extends EventEmitter<{
   /**
    * Communication callback called the end of every training round.
    * @param weights The local weight update resulting for the current local training round
+   * @param stats Optional local round stats used to build per-round wire metadata
    * @returns aggregated weights or the local weights upon error
    */
   abstract onRoundEndCommunication(
     weights: WeightsContainer,
+    stats?: RoundStats,
   ): Promise<WeightsContainer>;
+
+  /**
+   * Builds per-round wire metadata from local round stats by asking the aggregator
+   * for its contribution metadata. Returns `undefined` when no metadata is needed
+   * so nothing extra is sent on the wire.
+   */
+  protected buildRoundMetadata(stats?: RoundStats): RoundMetadata | undefined {
+    const aggregation = this.aggregator.makeMetadata(stats);
+    return aggregation !== undefined ? { aggregation } : undefined;
+  }
 
   /**
    * Handles the connection process from the client to any sort of network server.

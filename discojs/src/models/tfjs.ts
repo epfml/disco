@@ -87,6 +87,7 @@ export class TFJS<D extends "image" | "tabular"> extends Model<D> {
         accuracy: accuracies[0],
         loss: losses[0],
         memoryUsage: tf.memory().numBytes / 1024 / 1024 / 1024,
+        nbSamples: batch.size,
       };
     } finally {
       xs.dispose();

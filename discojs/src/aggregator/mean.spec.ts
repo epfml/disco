@@ -10,6 +10,13 @@ async function WSIntoArrays(ws: WeightsContainer): Promise<number[][]> {
   );
 }
 
+/** Mean aggregator weighting by samples, waiting for the contributions of two clients. */
+function weightedAggregator(): MeanAggregator {
+  const aggregator = new MeanAggregator(0, 1, "relative", true);
+  aggregator.setNodes(Set.of("client 1", "client 2"));
+  return aggregator;
+}
+
 describe("mean aggregator", () => {
   it("updates only within round cutoff", async () => {
     const aggregator = new MeanAggregator(1, 1, "relative"); // use a round cutoff of 1
@@ -89,6 +96,110 @@ describe("mean aggregator", () => {
     expect(tf.memory().numTensors).to.equal(baseline);
   });
 
+  it("ignores the number of samples when not weighting by them", async () => {
+    const aggregator = new MeanAggregator(0, 1, "relative");
+    aggregator.setNodes(Set.of("client 1", "client 2"));
+
+    const result = aggregator.getPromiseForAggregation();
+    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, {
+      nbSamples: 1,
+    });
+    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, {
+      nbSamples: 3,
+    });
+
+    expect(await WSIntoArrays(await result)).to.deep.equal([[2]]);
+  });
+
+  // 1 and 3 samples give shares of 0.25 and 0.75, which float32 represents exactly
+  it("weights contributions by their number of samples when asked to", async () => {
+    const aggregator = weightedAggregator();
+
+    const result = aggregator.getPromiseForAggregation();
+    aggregator.add("client 1", WeightsContainer.of([0], [8]), 0, 0, {
+      nbSamples: 1,
+    });
+    aggregator.add("client 2", WeightsContainer.of([4], [0]), 0, 0, {
+      nbSamples: 3,
+    });
+
+    expect(await WSIntoArrays(await result)).to.deep.equal([[3], [2]]);
+  });
+
+  it("uses the latest number of samples of a node updating its contribution", async () => {
+    const aggregator = weightedAggregator();
+
+    const result = aggregator.getPromiseForAggregation();
+    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, {
+      nbSamples: 100,
+    });
+    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, {
+      nbSamples: 1,
+    });
+    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, {
+      nbSamples: 3,
+    });
+
+    expect(await WSIntoArrays(await result)).to.deep.equal([[3]]);
+  });
+
+  it("doesn't reuse the number of samples of a previous round", async () => {
+    const aggregator = weightedAggregator();
+
+    aggregator.add("client 1", WeightsContainer.of([0]), 0, 0, {
+      nbSamples: 100,
+    });
+    aggregator.add("client 2", WeightsContainer.of([4]), 0, 0, {
+      nbSamples: 1,
+    });
+    expect(aggregator.round).to.equal(1);
+
+    const result = aggregator.getPromiseForAggregation();
+    aggregator.add("client 1", WeightsContainer.of([0]), 1, 0, {
+      nbSamples: 1,
+    });
+    aggregator.add("client 2", WeightsContainer.of([4]), 1, 0, {
+      nbSamples: 3,
+    });
+
+    expect(await WSIntoArrays(await result)).to.deep.equal([[3]]);
+  });
+
+  it("rejects contributions without a positive integer number of samples when weighting by them", () => {
+    const aggregator = weightedAggregator();
+    const contribution = WeightsContainer.of([0]);
+
+    expect(() => aggregator.add("client 1", contribution, 0)).to.throw();
+    // MAX_SAFE_INTEGER=2**53-1, 2**53 is too large
+    for (const nbSamples of [0, -1, 1.5, NaN, Infinity, 2 ** 53])
+      expect(() =>
+        aggregator.add("client 1", contribution, 0, 0, {
+          nbSamples,
+        }),
+      ).to.throw();
+  });
+
+  it("weighted aggregation leaves no active tensors", async () => {
+    const baseline = tf.memory().numTensors;
+
+    const aggregator = weightedAggregator();
+    const contribution1 = WeightsContainer.of([0], [8]);
+    const contribution2 = WeightsContainer.of([4], [0]);
+
+    const result = aggregator.getPromiseForAggregation();
+    aggregator.add("client 1", contribution1, 0, 0, {
+      nbSamples: 1,
+    });
+    aggregator.add("client 2", contribution2, 0, 0, {
+      nbSamples: 3,
+    });
+
+    contribution1.dispose();
+    contribution2.dispose();
+    (await result).dispose();
+    expect(tf.memory().numTensors).to.equal(baseline);
+  });
+
   it("waits for 100% of the contributions by default", async () => {
     const aggregator = new MeanAggregator();
     const [id1, id2] = ["client 1", "client 2"];
@@ -145,5 +256,20 @@ describe("mean aggregator", () => {
     aggregator.add(id2, WeightsContainer.of([2], [3]), 0);
     expect(await (await result1).equals(await result2)).to.be.true;
     expect(aggregator.round).equals(1);
+  });
+
+  it("omits metadata when not weighting by samples even if nbSamples is provided", () => {
+    const aggregator = new MeanAggregator(0, 1, "relative", false);
+    expect(aggregator.makeMetadata({ nbSamples: 42 })).to.be.undefined;
+    expect(aggregator.makeMetadata()).to.be.undefined;
+  });
+
+  it("builds validated metadata when weighting by samples", () => {
+    const aggregator = weightedAggregator();
+    expect(aggregator.makeMetadata({ nbSamples: 42 })).to.deep.equal({
+      nbSamples: 42,
+    });
+    expect(() => aggregator.makeMetadata()).to.throw();
+    expect(() => aggregator.makeMetadata({ nbSamples: 0 })).to.throw();
   });
 });

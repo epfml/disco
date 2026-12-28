@@ -9,6 +9,11 @@ import type { Aggregator } from "#aggregator/index";
 import type { Task } from "#task/index";
 import type { PeerFactory } from "#client/decentralized/peer";
 import { Client } from "#client/client";
+import {
+  roundMetadataSchema,
+  type RoundMetadata,
+  type RoundStats,
+} from "#client/metadata";
 import type { NodeID } from "#client/types";
 import { MType, type ClientConnected } from "#client/mtype";
 import { timeout, shortenId } from "#client/utils";
@@ -304,6 +309,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
 
   override async onRoundEndCommunication(
     weights: WeightsContainer,
+    stats?: RoundStats,
   ): Promise<WeightsContainer> {
     if (this.aggregationResult === undefined) {
       throw new TypeError("aggregation result promise is undefined");
@@ -359,7 +365,8 @@ export class DecentralizedClient extends Client<"decentralized"> {
       }
     }
     // Exchange weight updates with peers and return aggregated weights
-    return await this.exchangeWeightUpdates(weights);
+    const metadata = this.buildRoundMetadata(stats);
+    return await this.exchangeWeightUpdates(weights, metadata);
   }
 
   /**
@@ -490,11 +497,15 @@ export class DecentralizedClient extends Client<"decentralized"> {
                   message.communicationRound,
                 ),
               );
+              const metadata = roundMetadataSchema
+                .optional()
+                .parse(message.metadata);
               this.aggregator.add(
                 peerId,
                 decoded,
                 message.aggregationRound,
                 message.communicationRound,
+                metadata?.aggregation,
               );
             }
           } finally {
@@ -513,6 +524,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
 
   private async exchangeWeightUpdates(
     weights: WeightsContainer,
+    metadata?: RoundMetadata,
   ): Promise<WeightsContainer> {
     if (this.aggregationResult === undefined) {
       throw new TypeError("aggregation result promise is undefined");
@@ -555,6 +567,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
                   payload,
                   aggregationRound,
                   communicationRound,
+                  metadata?.aggregation,
                 );
                 return;
               }
@@ -570,6 +583,7 @@ export class DecentralizedClient extends Client<"decentralized"> {
                 aggregationRound,
                 communicationRound,
                 payload: encoded,
+                ...(metadata !== undefined ? { metadata } : {}),
               };
 
               peer.send(msg);

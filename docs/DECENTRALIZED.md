@@ -107,7 +107,7 @@ sequenceDiagram
 
     rect rgb(240,240,240)
         Note over T,P: 3. Round end, server barrier
-        T->>C: onRoundEndCommunication(weights)
+        T->>C: onRoundEndCommunication(weights, stats?)
         Note over C: status "waiting for peers to share weights"
 
         loop until StartWeightSharing
@@ -136,7 +136,7 @@ sequenceDiagram
     rect rgb(240,240,240)
         Note over T,P: 4. Weight exchange, once StartWeightSharing is received
         Note over C: status "updating model"
-        C->>P: Payload { aggregationRound, communicationRound, weights }
+        C->>P: Payload { aggregationRound, communicationRound, weights, metadata? }
         P-->>C: Payload from each peer
         Note over C: aggregator aggregates once full
         C-->>T: aggregated weights
