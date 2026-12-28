@@ -7,10 +7,11 @@ Data:
 
 Partitions:
   - 10 clients
-  - 1,000 samples per client (80% training, 20% validation)
-  - Homogeneity: IID (H0) and label skew with Dir(0.5) (H1) and Dir(0.1) (H2)
-  - One set of partitions per seed: the seed draws the samples of each client, their order
-    and the class proportions of the label skew. The train and test sets are the same for every seed.
+  - 1,000 samples per client on average (80% training, 20% validation)
+  - Homogeneity: IID (H0), label skew with Dir(0.5) (H1) and Dir(0.1) (H2),
+    and quantity skew (H3): IID labels, the clients share the 10,000 samples of H0 following Dir(0.5)
+  - One set of partitions per seed: the seed draws the samples of each client, their order, the class
+    proportions of the label skew and the client sizes of the quantity skew. The train and test sets are the same for every seed.
 
 Needs:
   - Raw CIFAR-10 data in datasets/ES-benchmark/raw/cifar10, downloadable from https://cave.cs.toronto.edu/kriz/cifar-10-python.tar.gz
@@ -56,9 +57,11 @@ from PIL import Image
 FOLDER = Path(__file__).resolve().parent
 
 CLIENTS = 10
-SAMPLES = 1000
-VALIDATION = 200
-LEVELS = (("H0", False), ("H1", 0.5), ("H2", 0.1))  # (name, alpha for the label skew)
+SAMPLES = 1000  # per client, on average with the quantity skew
+VALIDATION = 0.2  # share of each client's samples
+MIN_SAMPLES = 10  # smallest client of the quantity skew, as NIID-Bench
+# (name, alpha for the label skew, alpha for the quantity skew)
+LEVELS = (("H0", False, False), ("H1", 0.5, False), ("H2", 0.1, False), ("H3", False, 0.5))
 TEST_SEED = 0  # Covertype has no official test set: it is drawn with this seed, the same for every partition seed
 
 CIFAR10_URL = "https://cave.cs.toronto.edu/kriz/cifar-10-python.tar.gz"
@@ -82,13 +85,23 @@ COVERTYPE_COLUMNS = [
 ]
 
 
-def split(labels: np.ndarray, label_skew_alpha: float, seed: int) -> list[np.ndarray]:
+def split(labels: np.ndarray, label_skew_alpha: float, quantity_skew_alpha: float, seed: int) -> list[np.ndarray]:
     """Indices of the samples of each client, in the order it trains on them."""
     rng = np.random.default_rng(seed)
 
     if not label_skew_alpha:
         # Simply shuffle the labels and split in CLIENTS
-        return np.split(rng.permutation(len(labels))[: CLIENTS * SAMPLES], CLIENTS)
+        pool = rng.permutation(len(labels))[: CLIENTS * SAMPLES]
+        if not quantity_skew_alpha:
+            return np.split(pool, CLIENTS)
+
+        # Quantity skew, as NIID-Bench: the clients share the pool following proportions drawn from Dir(alpha),
+        # drawn again until every client has MIN_SAMPLES. The smaller alpha, the more the sizes differ.
+        # The pool is the one of the IID split of the same seed: only the client sizes differ
+        while True:
+            proportions = rng.dirichlet(np.full(CLIENTS, quantity_skew_alpha))
+            if proportions.min() * len(pool) >= MIN_SAMPLES:
+                return np.split(pool, (np.cumsum(proportions) * len(pool)).astype(int)[:-1])
 
     # Label skew: each client draws its own class proportions from Dir(alpha),
     # the smaller alpha, the more each client concentrates on a few classes
@@ -109,6 +122,12 @@ def split(labels: np.ndarray, label_skew_alpha: float, seed: int) -> list[np.nda
         splits.append(rng.permutation(client))  # mix the classes so that validation is not a single class
 
     return splits
+
+
+def validation_split(idx: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Validation and training indices of a client: its first samples, a share VALIDATION of them, are the validation set"""
+    n = round(VALIDATION * len(idx))
+    return idx[:n], idx[n:]
 
 
 def raw_folder(name: str, url: str) -> Path:
@@ -172,14 +191,14 @@ def cifar(name: str, seeds: list[int]) -> None:
 
     # client CSVs reference the images of train/ by their path from the client's folder
     for seed in seeds:
-        for level, label_skew in LEVELS:
-            clients = split(y, label_skew, seed)
+        for level, label_skew, quantity_skew in LEVELS:
+            clients = split(y, label_skew, quantity_skew, seed)
             for c, idx in enumerate(clients):
                 folder = out / "partitions" / f"seed_{seed}" / level / f"client_{c}"
-                val, train = idx[:VALIDATION], idx[VALIDATION:]
+                val, train = validation_split(idx)
                 write_labels(folder / "val.csv", [f"../../../../train/{i}" for i in val], y[val], names)
                 write_labels(folder / "train.csv", [f"../../../../train/{i}" for i in train], y[train], names)
-            print(f"{name} seed {seed} {level}: classes per client {[len(np.unique(y[i])) for i in clients]}")
+            print(f"{name} seed {seed} {level}: samples per client {[len(i) for i in clients]}, classes per client {[len(np.unique(y[i])) for i in clients]}")
 
 
 def covertype(seeds: list[int]) -> None:
@@ -204,24 +223,25 @@ def covertype(seeds: list[int]) -> None:
 
     # client CSVs hold the full rows
     for seed in seeds:
-        for level, label_skew in LEVELS:
+        for level, label_skew, quantity_skew in LEVELS:
             partition = out / "partitions" / f"seed_{seed}" / level
-            clients = split(train[:, -1], label_skew, seed)
+            clients = split(train[:, -1], label_skew, quantity_skew, seed)
             for c, idx in enumerate(clients):
                 folder = partition / f"client_{c}"
-                write_rows(folder / "val.csv", train[idx[:VALIDATION]])
-                write_rows(folder / "train.csv", train[idx[VALIDATION:]])
+                val, training = validation_split(idx)
+                write_rows(folder / "val.csv", train[val])
+                write_rows(folder / "train.csv", train[training])
 
             # Standardization of the numerical columns pooled over all clients' training rows,
             # in DISCO's model metadata format (population std, as DISCO), to preprocess the test set
-            numerical = train[np.concatenate([idx[VALIDATION:] for idx in clients]), :10]
+            numerical = train[np.concatenate([validation_split(idx)[1] for idx in clients]), :10]
             stats = {
                 "means": dict(zip(COVERTYPE_COLUMNS[:10], numerical.mean(0).tolist())),
                 "stds": dict(zip(COVERTYPE_COLUMNS[:10], numerical.std(0).tolist())),
             }
             with open(partition / "standardization.json", "w") as f:
                 json.dump({"tabularStandardization": stats}, f, indent=2)
-            print(f"covertype seed {seed} {level}: lodgepole pine share per client {[round(float(train[i, -1].mean()), 2) for i in clients]}")
+            print(f"covertype seed {seed} {level}: samples per client {[len(i) for i in clients]}, lodgepole pine share per client {[round(float(train[i, -1].mean()), 2) for i in clients]}")
 
 
 DATASETS = {
