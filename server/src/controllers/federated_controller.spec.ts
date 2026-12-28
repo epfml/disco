@@ -21,10 +21,12 @@ import MessageTypes = mtype.MType;
 /**
  * Creates a new federated controller instance for testing purposes.
  * @param minNbOfParticipants The minimum number of participants required for training.
+ * @param weightBySamples Whether contributions are weighted by their number of samples.
  * @returns A promise resolving to the created federated controller instance.
  */
 async function makeController(
   minNbOfParticipants: number = 2,
+  weightBySamples = false,
 ): Promise<FederatedController<"image">> {
   const baseTask = await defaultTasks.tinderDog.getTask();
   const task: Task<"image", "federated"> = {
@@ -32,7 +34,7 @@ async function makeController(
     trainingInformation: {
       ...baseTask.trainingInformation,
       scheme: "federated",
-      aggregation: { strategy: "mean" },
+      aggregation: { strategy: "mean", params: { weightBySamples } },
       roundDuration: 1,
       minNbOfParticipants,
     },
@@ -76,16 +78,19 @@ const MEAN_WEIGHTS_123 = WeightsContainer.of(
  * @param ws The fake WebSocket instance representing the participant.
  * @param weights The weights to be contributed.
  * @param round The round number for which the weights are being contributed.
+ * @param nbSamples The number of samples the participant trained on, if it shares it.
  */
 async function contribute(
   ws: FederatedFakeWebSocket,
   weights: WeightsContainer,
   round: number,
+  nbSamples?: number,
 ): Promise<void> {
   ws.emitMessage({
     type: MessageTypes.SendPayload,
     payload: await weightsEncode(weights),
     round,
+    nbSamples,
   });
 }
 
@@ -418,6 +423,32 @@ describe("The aggregation mechanism", () => {
       expect(
         messagesOfType(ws, MessageTypes.ReceiveServerPayload),
       ).toHaveLength(1);
+    }
+  });
+
+  it("weights contributions by their number of samples when the task asks for it", async () => {
+    const controller = await makeController(2, true);
+    const ws1 = makeFederatedFakeWebSocket();
+    const ws2 = makeFederatedFakeWebSocket();
+
+    connect(controller, ws1);
+    connect(controller, ws2);
+
+    // 1 and 3 samples give shares of 0.25 and 0.75, which float32 represents exactly
+    await contribute(ws1, DUMMY_WEIGHTS_1, 0, 1);
+    await contribute(ws2, DUMMY_WEIGHTS_2, 0, 3);
+
+    for (const ws of [ws1, ws2]) {
+      await vi.waitFor(async () => {
+        await checkReceiveServerPayload(ws, {
+          weights: WeightsContainer.of(
+            [0.25 * 1 + 0.75 * 4, 0.25 * 2 + 0.75 * 5],
+            [0.25 * 3 + 0.75 * 6],
+          ),
+          round: 1,
+          nbOfParticipants: 2,
+        });
+      });
     }
   });
 
@@ -949,6 +980,19 @@ describe("Crashing a participant", () => {
     connect(controller, ws1);
     connect(controller, ws2);
     await contribute(ws1, DUMMY_WEIGHTS_1, 10);
+
+    await expectCrashed(ws1);
+    await expectToWaitAlone(ws2);
+  });
+
+  it("disconnects a participant not sharing its number of samples when the task weights by it", async () => {
+    const controller = await makeController(2, true);
+    const ws1 = makeFederatedFakeWebSocket();
+    const ws2 = makeFederatedFakeWebSocket();
+
+    connect(controller, ws1);
+    connect(controller, ws2);
+    await contribute(ws1, DUMMY_WEIGHTS_1, 0);
 
     await expectCrashed(ws1);
     await expectToWaitAlone(ws2);

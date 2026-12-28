@@ -410,6 +410,34 @@
                 </option>
               </FormField>
 
+              <!-- Mean Aggregator Parameters -->
+              <FormLabel
+                v-if="aggregationStrategy === 'mean' && scheme !== 'local'"
+                label="Weight contributions by the number of training samples"
+              >
+                <FormField
+                  name="trainingInformation.aggregation.params.weightBySamples"
+                  as="select"
+                  :value="false"
+                >
+                  <option :value="false">False</option>
+                  <option :value="true">True</option>
+                </FormField>
+
+                <div
+                  v-if="weightBySamples"
+                  class="text-sm text-orange-600 dark:text-orange-400"
+                >
+                  Warning: clients will share their number of training samples
+                  with
+                  {{
+                    scheme === "decentralized"
+                      ? "the other clients"
+                      : "the server"
+                  }}.
+                </div>
+              </FormLabel>
+
               <!-- Secure Aggregator Parameters -->
               <FormLabel
                 v-if="aggregationStrategy === 'secure'"
@@ -769,6 +797,13 @@ const aggregationStrategy = ref<AggregationStrategy>("mean");
 const differentialPrivacy = ref(false);
 
 const form = useTemplateRef("form");
+
+/** Whether the mean aggregation field currently opts in to weighting by samples. */
+const weightBySamples = computed(
+  () =>
+    form.value?.values.trainingInformation?.aggregation?.params
+      ?.weightBySamples === true,
+);
 
 watch([dataType, form], ([dataType, form]) => {
   if (form === null) return;

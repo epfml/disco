@@ -104,12 +104,14 @@ export abstract class Aggregator extends EventEmitter<{
    *
    * @param nodeId The node's id
    * @param contribution The node's contribution
+   * @param nbSamples The number of samples the node trained
    */
   add(
     nodeId: NodeID,
     contribution: WeightsContainer,
     aggregationRound: number,
     communicationRound?: number,
+    nbSamples?: number,
   ): void {
     if (!this.isValidContribution(nodeId, aggregationRound))
       throw new Error(
@@ -121,6 +123,7 @@ export abstract class Aggregator extends EventEmitter<{
       nodeId,
       contribution,
       communicationRound ?? this.communicationRound,
+      nbSamples,
     );
     // If the aggregator has enough contributions then aggregate the weights
     // and emit the 'aggregation' event
@@ -151,6 +154,7 @@ export abstract class Aggregator extends EventEmitter<{
     nodeId: NodeID,
     contribution: WeightsContainer,
     communicationRound?: number,
+    nbSamples?: number,
   ): void;
 
   /**
@@ -310,5 +314,13 @@ export abstract class Aggregator extends EventEmitter<{
    */
   get communicationRound(): number {
     return this._communicationRound;
+  }
+
+  /**
+   * Whether contributions are weighted by the number of samples their node trained on,
+   * in which case every contribution must come with it.
+   */
+  get weightBySamples(): boolean {
+    return false;
   }
 }

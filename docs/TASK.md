@@ -155,6 +155,8 @@ scheme of distributed learning (federated or decentralized), along with other me
 
 The [`TrainingInformation` object](../discojs/src/task/training_information.ts) of a task contains all the customizable parameters and their descriptions.
 
+Among them, `aggregation.strategy` and `aggregation.params` choose how model updates are aggregated. For example, a task using the `mean` strategy can weight each participant's update by the number of samples it trained on during the round by setting `aggregation.params: { weightBySamples: true }`. Participants then share this number, either to the server (federated) or to other participants (decentralized). It is off by default.
+
 As an example, the task class for `lus_covid` can be found [here](../discojs/src/default_tasks/lus_covid.ts). Suppose
 our own task is a binary classification for lung ultrasound COVID diagnostic , then we could write:
 

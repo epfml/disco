@@ -98,3 +98,50 @@ export function avg(
     summed.dispose();
   }
 }
+
+/**
+ * Averages the weights based on the given coefficients.
+ * @param weights The list of weights to average
+ * @param coefficients How much each of the weights counts, in the same order.
+ * They must be finite and non-negative, with a positive and finite total
+ * @returns The averaged weights
+ */
+export function weightedAvg(
+  weights: Iterable<WeightsLike | WeightsContainer>,
+  coefficients: Iterable<number>,
+): WeightsContainer {
+  const ws = parseWeights(weights);
+  const cs = List(coefficients);
+  if (cs.size !== ws.size) {
+    throw new Error(
+      `expected ${ws.size} coefficients but found ${cs.size}, one is needed per weights`,
+    );
+  }
+
+  // Check that all coefficients are finite and non-negative
+  if (cs.some((c) => !Number.isFinite(c) || c < 0)) {
+    throw new Error("coefficients must be finite and non-negative");
+  }
+
+  const total = cs.reduce((a, b) => a + b, 0);
+
+  // Avoids:
+  // 1. A zero total as it divides by 0 in the scaling
+  // 2. A total that is not finite would lead to invalid scaling
+  // (the sum of finite coefficients can become non-finite)
+  if (!Number.isFinite(total) || total <= 0) {
+    throw new Error(
+      `total of the coefficients must be positive and finite, got ${total}`,
+    );
+  }
+
+  // Scale by the share of the total rather than by the raw coefficient,
+  // as multiplying weights by large coefficients can lose float precision
+  const scaled = ws.zip(cs).map(([w, c]) => w.map((t) => t.mul(c / total)));
+
+  try {
+    return sum(scaled);
+  } finally {
+    scaled.forEach((w) => w.dispose());
+  }
+}

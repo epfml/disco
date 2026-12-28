@@ -38,6 +38,11 @@ function appendWeightHistory(
   }, weightNormHistory);
 }
 
+/** Number of samples trained on during the given epochs. */
+function countSamples(epochs: List<EpochLogs>): number {
+  return epochs.reduce((sum, epoch) => sum + epoch.nbSamples, 0);
+}
+
 /** Train a model and exchange with others **/
 export class Trainer<D extends DataType, N extends Network> {
   readonly #client: Client<N>;
@@ -311,6 +316,7 @@ export class Trainer<D extends DataType, N extends Network> {
     const participants = this.#client.nbOfParticipants;
     const postAggregationValidation = await this.#finishRoundCommunication(
       totalRound,
+      countSamples(epochsLogs),
       postAggregationValidationDataset,
     );
 
@@ -370,6 +376,7 @@ export class Trainer<D extends DataType, N extends Network> {
     const participants = this.#client.nbOfParticipants;
     const postAggregationValidation = await this.#finishRoundCommunication(
       totalRound,
+      countSamples(iterationLogs),
       postAggregationValidationDataset,
     );
 
@@ -397,6 +404,7 @@ export class Trainer<D extends DataType, N extends Network> {
 
   async #finishRoundCommunication(
     totalRound: number,
+    nbSamples: number,
     validationDataset?: Dataset<Batched<DataFormat.ModelEncoded[D]>>,
   ): Promise<ValidationMetrics | undefined> {
     let roundWeights = this.model.weights;
@@ -432,8 +440,10 @@ export class Trainer<D extends DataType, N extends Network> {
         disposeRoundWeightsAfterSend = true;
       }
 
-      const networkWeights =
-        await this.#client.onRoundEndCommunication(roundWeights);
+      const networkWeights = await this.#client.onRoundEndCommunication(
+        roundWeights,
+        nbSamples,
+      );
       try {
         this.model.weights = networkWeights;
         // Currently only does something for decentralized clients

@@ -97,6 +97,9 @@ export interface Payload {
   aggregationRound: number;
   communicationRound: number;
   payload: serialization.Encoded;
+  // number of samples trained on during the round,
+  // only added if the task weights contributions by it
+  nbSamples?: number;
 }
 
 /// Phase 2 communication (between peers)

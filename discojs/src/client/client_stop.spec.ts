@@ -25,7 +25,10 @@ async function setup() {
     trainingInformation: {
       ...task.trainingInformation,
       scheme: "local" as const,
-      aggregation: { strategy: "mean" as const },
+      aggregation: {
+        strategy: "mean" as const,
+        params: { weightBySamples: false },
+      },
       validationSplit: 0,
     },
   };

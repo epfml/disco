@@ -136,10 +136,12 @@ export class FederatedClient extends Client<"federated"> {
    * 
   // NB: For now, we suppose a fully-federated setting.
    * @param weights Local weights sent to the server at the end of the local training round
+   * @param nbSamples Number of samples trained on during the local training round
    * @returns the new global weights sent by the server
    */
   override async onRoundEndCommunication(
     weights: WeightsContainer,
+    nbSamples: number,
   ): Promise<WeightsContainer> {
     if (this._ownId === undefined)
       throw new Error("no received ID from server");
@@ -178,6 +180,8 @@ export class FederatedClient extends Client<"federated"> {
         payload,
         round,
       };
+      // The number of samples is added only if the task weights contributions by it
+      if (this.aggregator.weightBySamples) msg.nbSamples = nbSamples;
 
       // Need to await the resulting global model right after sending our local contribution
       // to make sure we don't miss it
