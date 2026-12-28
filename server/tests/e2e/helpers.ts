@@ -170,7 +170,7 @@ export async function runTenCifar10Consensus(
       roundDuration: 1,
       minNbOfParticipants: 10,
       ...trainingInformationOverrides,
-    } as Task<"image", "decentralized">["trainingInformation"],
+    },
   };
 
   const url = await startServer(defaultModels.CIFAR10Classifier, {
@@ -217,7 +217,7 @@ export async function lusCovidDecentralized(
     trainingInformation: {
       ...baseTask.trainingInformation,
       scheme: "decentralized",
-      aggregationStrategy: "mean",
+      aggregation: { strategy: "mean" },
       roundDuration: 1,
       minNbOfParticipants: 2,
       maxConnectionRetry: 3,

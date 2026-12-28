@@ -23,16 +23,27 @@ const MAX_CHUNK_SIZE = 65_536;
 const HIGH_WATER_MARK = 1024 * 1024;
 const LOW_WATER_MARK = HIGH_WATER_MARK / 2;
 
+export const DEFAULT_RTC_CONFIGURATION: RTCConfiguration = {
+  iceServers: [
+    {
+      urls: [
+        "stun:stun.l.google.com:19302",
+        "stun:global.stun.twilio.com:3478",
+      ],
+    },
+  ],
+};
+
 export type SignalData =
   | RTCSessionDescriptionInit
   | { type: "candidate"; candidate: RTCIceCandidateInit };
 
-type EventPayloads = {
+export type PeerEvents = {
   close: void;
   connect: void;
   error: Error;
   signal: SignalData;
-  data: Buffer;
+  data: Uint8Array;
   [key: string]: unknown;
 };
 
@@ -46,7 +57,25 @@ type EventPayloads = {
 // As the WebRTC DataChannel is not a stream, we frame each chunk with a message ID,
 // chunk counter, and total chunk count. Once a message is fully received, its ID is sent back
 // with ACK_CHUNK_ID so the sender can drain before closing the connection.
-export class Peer extends EventEmitter<EventPayloads> {
+/** Platform-neutral peer transport; implementations must emit events asynchronously. */
+export interface PeerTransport {
+  /** When true, the consumer may detach received buffers after emission. */
+  readonly transferableData?: boolean;
+  on<K extends keyof PeerEvents>(
+    event: K,
+    listener: (value: PeerEvents[K]) => void,
+  ): void;
+  signal(signal: SignalData): void;
+  /** With transfer enabled, the caller gives up ownership of the buffer. */
+  send(data: Uint8Array, options?: { transfer?: boolean }): void;
+  drain(timeout?: number): Promise<void>;
+  destroy(): Promise<void>;
+}
+
+export type PeerFactory = (id: NodeID, isInitiator: boolean) => PeerTransport;
+
+export class Peer extends EventEmitter<PeerEvents> implements PeerTransport {
+  readonly transferableData = true;
   private readonly pc: RTCPeerConnection;
   private channel?: RTCDataChannel;
   private isDestroyed = false;
@@ -67,22 +96,19 @@ export class Peer extends EventEmitter<EventPayloads> {
     }
   >();
 
+  /**
+   * @param id Remote peer identifier.
+   * @param isInitiator Whether this peer creates the data channel and offer.
+   * @param rtcConfig Optional WebRTC configuration; defaults to public STUN servers.
+   */
   constructor(
     public readonly id: NodeID,
     isInitiator: boolean = false,
+    rtcConfig: RTCConfiguration = DEFAULT_RTC_CONFIGURATION,
   ) {
     super();
 
-    this.pc = new wrtc.RTCPeerConnection({
-      iceServers: [
-        {
-          urls: [
-            "stun:stun.l.google.com:19302",
-            "stun:global.stun.twilio.com:3478",
-          ],
-        },
-      ],
-    });
+    this.pc = new wrtc.RTCPeerConnection(rtcConfig);
 
     this.pc.onicecandidate = (event) => {
       if (event.candidate) {
@@ -230,7 +256,8 @@ export class Peer extends EventEmitter<EventPayloads> {
     this.queuedCandidates = [];
   }
 
-  send(msg: Buffer): void {
+  send(data: Uint8Array): void {
+    const msg = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
     const messageID = this.sendCounter;
     const chunks = this.chunk(msg);
     this.unacknowledged = this.unacknowledged.add(messageID);

@@ -17,3 +17,9 @@ A clear and concise description of any alternative solutions or features you've 
 
 **Additional context**
 Add any other context or screenshots about the feature request here.
+
+### AI disclosure
+
+- Did you use AI for this issue? yes/no
+- If yes, how did you use AI:
+- Is this issue description fully written by an LLM? yes/no

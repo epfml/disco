@@ -33,7 +33,7 @@ export const wikitext: TaskProvider<"text", "federated"> = {
       },
       trainingInformation: {
         scheme: "federated",
-        aggregationStrategy: "mean",
+        aggregation: { strategy: "mean" },
         minNbOfParticipants: 2,
         epochs: 6,
         // Unused by wikitext because data already comes split

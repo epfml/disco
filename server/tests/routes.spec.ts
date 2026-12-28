@@ -211,7 +211,8 @@ describe("GET /tasks/schema", { timeout: 20_000 }, () => {
       "displayInformation",
       "trainingInformation",
       "epochs",
-      "aggregationStrategy",
+      "aggregation",
+      "precommunication",
     ])
       expect(schema).toContain(field);
   });

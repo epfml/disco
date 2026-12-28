@@ -72,10 +72,16 @@ export { split, gather } from "./utils/async_iterator.js";
 export {
   Task,
   TrainingInformation,
+  aggregationStrategiesFor,
+  parseAggregationConfig,
   pushTask,
   fetchTasks,
 } from "./task/index.js";
-export type { TaskProvider } from "./task/index.js";
+export type {
+  TaskProvider,
+  AggregationConfig,
+  AggregationStrategy,
+} from "./task/index.js";
 
 export type { DataType, Network, DataFormat } from "./types/index.js";
 export { dataTypeValues, isDataType } from "./types/index.js";
@@ -90,3 +96,11 @@ export {
 export * as defaultTasks from "./default_tasks/index.js";
 export { cards as defaultModels } from "./models/index.js";
 export { ClientCrashError, ClientDisconnectedError } from "./errors.js";
+
+export { Peer } from "./client/decentralized/peer.js";
+export type {
+  PeerFactory,
+  PeerTransport,
+  PeerEvents,
+  SignalData,
+} from "./client/decentralized/peer.js";

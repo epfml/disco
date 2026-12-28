@@ -2,7 +2,11 @@ import createDebug from "debug";
 import WebSocket from "@epfml/isomorphic-ws";
 import * as msgpack from "@msgpack/msgpack";
 import type { SignalData } from "#client/decentralized/peer";
-import { Peer } from "#client/decentralized/peer";
+import {
+  Peer,
+  type PeerFactory,
+  type PeerTransport,
+} from "#client/decentralized/peer";
 import type { NodeID } from "#client/types";
 import * as decentralizedMessages from "#client/decentralized/messages";
 import { MType } from "#client/mtype";
@@ -136,16 +140,17 @@ export class PeerConnection
   implements EventConnection
 {
   readonly #isConnectedPromise: Promise<void>;
-  readonly #peer: Peer;
+  readonly #peer: PeerTransport;
 
   constructor(
     private readonly _ownId: NodeID,
     otherId: NodeID,
     signallingServer: EventConnection,
+    createPeer: PeerFactory = (id, initiator) => new Peer(id, initiator),
   ) {
     super();
-    this.#peer = new Peer(otherId, this._ownId < otherId);
-    // creating Peer immediately emit a "signal" event
+    this.#peer = createPeer(otherId, this._ownId < otherId);
+    // Subscribe before the transport emits its first asynchronous signal.
     this.#peer.on("signal", (signal) => {
       const msg: decentralizedMessages.SignalForPeer = {
         type: MType.SignalForPeer,
@@ -159,10 +164,17 @@ export class PeerConnection
     });
 
     this.#peer.on("data", (data) => {
-      const msg: unknown = msgpack.decode(data);
-
-      if (!decentralizedMessages.isPeerMessage(msg)) {
-        throw new Error(`invalid message received: ${JSON.stringify(msg)}`);
+      let msg: decentralizedMessages.PeerMessage;
+      try {
+        const decoded: unknown = msgpack.decode(data);
+        if (!decentralizedMessages.isPeerMessage(decoded)) {
+          debug("ignoring invalid peer message: %o", decoded);
+          return;
+        }
+        msg = decoded;
+      } catch (error) {
+        debug("ignoring undecodable peer message: %o", error);
+        return;
       }
 
       this.emit(msg.type, msg);
@@ -197,7 +209,8 @@ export class PeerConnection
         `can't send this type of message: ${JSON.stringify(msg)}`,
       );
     }
-    this.#peer.send(Buffer.from(msgpack.encode(msg)));
+    // The encoding is fresh, so transports can consume its buffer directly.
+    this.#peer.send(msgpack.encode(msg), { transfer: true });
   }
 
   async disconnect(gracePeriod = 0): Promise<void> {
@@ -231,14 +244,21 @@ export class WebSocketServer
 
     ws.onmessage = (event) => {
       if (!(event.data instanceof ArrayBuffer)) {
-        throw new Error("server did not send an ArrayBuffer");
+        debug("ignoring server message: expected an ArrayBuffer");
+        return;
       }
 
-      const msg: unknown = msgpack.decode(new Uint8Array(event.data));
-
-      // Validate message format
-      if (!validateReceived(msg)) {
-        throw new Error(`invalid message received: ${JSON.stringify(msg)}`);
+      let msg: Message;
+      try {
+        const decoded: unknown = msgpack.decode(new Uint8Array(event.data));
+        if (!validateReceived(decoded)) {
+          debug("ignoring invalid server message: %o", decoded);
+          return;
+        }
+        msg = decoded;
+      } catch (error) {
+        debug("ignoring undecodable server message: %o", error);
+        return;
       }
 
       server.emit(msg.type, msg);

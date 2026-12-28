@@ -46,18 +46,15 @@ export const cifar10: TaskProvider<"image", "decentralized"> = {
           "truck",
         ],
         scheme: "decentralized",
-        maxIterations: 1,
-        beta: 0.9,
-        aggregationStrategy: "mean",
-        privacy: {
-          differentialPrivacy: {
+        aggregation: { strategy: "mean" },
+        precommunication: {
+          privacy: {
             clippingRadius: 1,
             epsilon: 50,
             delta: 1e-5,
           },
         },
         minNbOfParticipants: 3,
-        maxShareValue: 100,
         tensorBackend: "tfjs",
         maxConnectionRetry: 3,
         maxPeerConnectionTime: 60_000,

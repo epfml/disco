@@ -84,7 +84,18 @@
           </div>
           <!-- Stop training button -->
           <div>
-            <CustomButton @click="stopTraining()"> stop training </CustomButton>
+            <CustomButton
+              :disabled="phase.kind !== 'training'"
+              @click="stopTraining()"
+            >
+              {{
+                phase.kind === "training"
+                  ? "stop training"
+                  : phase.kind === "stopping"
+                    ? "Stopping..."
+                    : "Finishing..."
+              }}
+            </CustomButton>
           </div>
         </div>
       </IconCard>
@@ -108,12 +119,10 @@
 <script lang="ts" setup generic="D extends DataType">
 import createDebug from "debug";
 import { List } from "immutable";
-import { computed, ref, toRaw } from "vue";
+import { computed, onUnmounted, ref, shallowRef, toRaw } from "vue";
 
 import type {
   BatchLogs,
-  Dataset,
-  DataFormat,
   DataType,
   EpochLogs,
   Model,
@@ -122,7 +131,11 @@ import type {
   Task,
   Network,
 } from "@epfml/discojs";
-import { split, ClientCrashError, Disco } from "@epfml/discojs";
+import {
+  EpochLogs as EpochLogsClass,
+  modelDecode,
+  serializeTaskToJSON,
+} from "@epfml/discojs";
 
 import { useToaster } from "@/composables/toaster";
 import TrainingInformation from "@/components/training/TrainingInformation.vue";
@@ -130,42 +143,50 @@ import CustomButton from "@/components/simple/CustomButton.vue";
 import IconCard from "@/components/containers/IconCard.vue";
 import { CONFIG } from "../../config";
 import { VueSpinnerPuff, VueSpinnerGears } from "vue3-spinners";
+import { servePeerTransport } from "./peer_transport";
+import type { FromWorker, ToWorker } from "./worker_messages";
+
+import type { DatasetSource } from "../dataset_input/source";
 
 const debug = createDebug("webapp:training:Trainer");
 const toaster = useToaster();
 
 const props = defineProps<{
   task: Task<D, Network>;
-  dataset?: Dataset<DataFormat.Raw[D]>;
+  datasetSource?: DatasetSource;
 }>();
 const emit = defineEmits<{
   model: [Model<D>];
 }>();
 
-const trainingGenerator =
-  ref<
-    AsyncGenerator<
-      AsyncGenerator<AsyncGenerator<BatchLogs, EpochLogs>, RoundLogs>
-    >
-  >();
-const roundGenerator =
-  ref<AsyncGenerator<AsyncGenerator<BatchLogs, EpochLogs>, RoundLogs>>();
-const epochGenerator = ref<AsyncGenerator<BatchLogs, EpochLogs>>();
 const roundsLogs = ref(List<RoundLogs>());
 const epochsOfRoundLogs = ref(List<EpochLogs>());
 const batchesOfEpochLogs = ref(List<BatchLogs>());
 const roundStatus = ref<[RoundStatus, string]>();
-/**
- * Store a disco cleanup callback to make sure it can be ran if users
- * manually stop the training.
- */
-const cleanupDisco = ref<() => Promise<void>>();
+interface Session {
+  worker: Worker;
+  closePeerTransport?: () => void;
+  closed: Promise<string | undefined>;
+  resolveClosed: (error?: string) => void;
+}
+
+type Phase =
+  | { kind: "idle" }
+  | { kind: "training"; session: Session }
+  | {
+      kind: "stopping";
+      session: Session;
+      timeout?: ReturnType<typeof setTimeout>;
+    }
+  | { kind: "finishing"; session: Session };
+
+const phase = shallowRef<Phase>({ kind: "idle" });
 
 const hasValidationData = computed(
   () => props.task.trainingInformation.validationSplit > 0,
 );
 
-const isTraining = computed(() => trainingGenerator.value !== undefined);
+const isTraining = computed(() => phase.value.kind !== "idle");
 const isTrainingAlone = ref(false);
 // Whether the training involves no collaborator at all: either the user chose
 // to train alone or the task itself is a local one
@@ -176,13 +197,9 @@ const isTrainingLocally = computed(
 // number of participants in the training session
 const nbParticipants = ref(1);
 
-// value to throw in generator to stop training
-// TODO better to use an AbortController but if the training fails somehow, it never returns
-const stopper = new Error("stop training");
-
-async function startTraining(): Promise<void> {
+function startTraining(): void {
+  if (phase.value.kind !== "idle") return;
   // Reset training information before starting a new training
-  trainingGenerator.value = undefined;
   roundsLogs.value = List<RoundLogs>();
   epochsOfRoundLogs.value = List<EpochLogs>();
   batchesOfEpochLogs.value = List<BatchLogs>();
@@ -190,23 +207,44 @@ async function startTraining(): Promise<void> {
   // until then we only know about ourselves
   nbParticipants.value = 1;
 
-  // Vue proxy doesn't work with Dataset's private fields
-  const dataset = toRaw(props.dataset);
-  if (dataset === undefined) {
+  // postMessage requires the plain source rather than Vue's reactive proxy.
+  const datasetSource = toRaw(props.datasetSource);
+  if (datasetSource === undefined) {
     toaster.error("First connect your data at the previous step.");
     return;
   }
 
   toaster.info("Model training started");
 
-  console.log("server URL:", CONFIG.serverUrl.toString());
-  const disco = new Disco(props.task, CONFIG.serverUrl, {
-    scheme: isTrainingLocally.value
-      ? "local"
-      : props.task.trainingInformation.scheme,
-  });
-  // set the round status displayed to the status emitted by the disco object
-  // Record rather than a Map to be told when a status has no message
+  const scheme = isTrainingLocally.value
+    ? "local"
+    : props.task.trainingInformation.scheme;
+  const { session, peerPort } = initWorker(scheme);
+  const start: ToWorker = {
+    type: "start",
+    task: serializeTaskToJSON(toRaw(props.task) as Task<DataType, Network>),
+    serverUrl: CONFIG.serverUrl.toString(),
+    datasetSource,
+    scheme,
+    peerPort,
+  };
+  try {
+    session.worker.postMessage(start, peerPort === undefined ? [] : [peerPort]);
+  } catch (error) {
+    peerPort?.close();
+    showTrainingError(error);
+    closeWorker(session);
+  }
+}
+
+function isCurrentSession(session: Session): boolean {
+  return phase.value.kind !== "idle" && phase.value.session === session;
+}
+
+function initWorker(scheme: Network): {
+  session: Session;
+  peerPort?: MessagePort;
+} {
   const discoStatusMessage: Record<RoundStatus, string> = {
     "not enough participants": "Waiting for more participants",
     "waiting for peers to share weights":
@@ -215,129 +253,198 @@ async function startTraining(): Promise<void> {
     "updating model": "Updating the model with other participants' models",
     "local training": "Training the model on the data you connected",
   };
-  disco.on("status", (status) => {
-    roundStatus.value = [status, discoStatusMessage[status]];
+  const active = new Worker(new URL("./training.worker.ts", import.meta.url), {
+    type: "module",
   });
-  disco.on("participants", (participants) => {
-    nbParticipants.value = participants;
+  let resolveClosed!: Session["resolveClosed"];
+  const closed = new Promise<string | undefined>((resolve) => {
+    resolveClosed = resolve;
   });
-
-  // Store the cleanup function such that it can be ran if users
-  // manually interrupt the training
-  cleanupDisco.value = async () => {
-    // cleanup is called at the end of training or if interrupted
-    // in both cases, we emit the model
-    // transfer ownership before close() disposes the trainer's model
-    const model = disco.trainer.releaseModel();
-    if (model !== undefined) emit("model", model);
-    await disco.close();
-  };
-  // For the training completed message
-  let trainingCompleted = true;
-
-  try {
-    trainingGenerator.value = disco.train(dataset);
-
-    roundsLogs.value = List<RoundLogs>();
-    for await (const round of trainingGenerator.value) {
-      const [roundGen, roundLogs] = split(round);
-
-      roundGenerator.value = roundGen;
-      for await (const epoch of roundGenerator.value) {
-        const [epochGen, epochLogs] = split(epoch);
-
-        epochGenerator.value = epochGen;
-        for await (const batch of epochGenerator.value)
-          batchesOfEpochLogs.value = batchesOfEpochLogs.value.push(batch);
-
-        epochsOfRoundLogs.value = epochsOfRoundLogs.value.push(await epochLogs);
+  const session: Session = { worker: active, closed, resolveClosed };
+  let peerPort: MessagePort | undefined;
+  if (scheme === "decentralized") {
+    const channel = new MessageChannel();
+    session.closePeerTransport = servePeerTransport(channel.port1);
+    peerPort = channel.port2;
+  }
+  phase.value = { kind: "training", session };
+  active.onmessage = (event: MessageEvent<FromWorker>) => {
+    if (!isCurrentSession(session)) return;
+    const message = event.data;
+    switch (message.type) {
+      case "stopping":
+        // A responsive worker can finish its current operation without being killed.
+        if (phase.value.kind === "stopping") {
+          clearTimeout(phase.value.timeout);
+          phase.value = { kind: "stopping", session };
+        }
+        break;
+      case "closed":
+        session.resolveClosed(message.error);
+        break;
+      case "status":
+        roundStatus.value = [
+          message.status,
+          discoStatusMessage[message.status],
+        ];
+        break;
+      case "participants":
+        nbParticipants.value = message.count;
+        break;
+      case "batch":
+        batchesOfEpochLogs.value = batchesOfEpochLogs.value.push(message.log);
+        break;
+      case "epoch":
+        epochsOfRoundLogs.value = epochsOfRoundLogs.value.push(
+          new EpochLogsClass(
+            message.batches,
+            message.epochTime,
+            message.validation,
+          ),
+        );
         batchesOfEpochLogs.value = List<BatchLogs>();
-      }
-
-      roundsLogs.value = roundsLogs.value.push(await roundLogs);
-      epochsOfRoundLogs.value = List<EpochLogs>();
+        break;
+      case "round":
+        roundsLogs.value = roundsLogs.value.push({
+          participants: message.participants,
+          preRoundValidation: message.preRoundValidation,
+          postAggregationValidation: message.postAggregationValidation,
+          epochs: epochsOfRoundLogs.value,
+        });
+        epochsOfRoundLogs.value = List<EpochLogs>();
+        break;
+      case "finished":
+      case "error":
+        void finishTraining(session, message);
+        break;
     }
-  } catch (e) {
-    trainingCompleted = false;
-    if (e === stopper) {
-      toaster.info("Training stopped");
-      return;
-    } else if (
-      e instanceof ClientCrashError &&
-      e.message.includes("Failed to connect to peers of the round")
-    ) {
-      toaster.error(
-        "Client disconnected after multiple peer connection failures. Please rejoin the training.",
-      );
-    } else if (e instanceof ClientCrashError) {
-      toaster.error(
-        "The server has disconnected you due to an unexpected event.<br/> Feel free to rejoin the training.",
-      );
-    } else if (
-      e instanceof Error &&
-      e.message.includes("greater than WebGL maximum on this browser")
-    ) {
-      toaster.error(
-        "Unfortunately your browser doesn't support training this task.<br/>If you are on Firefox try using Chrome instead.",
-      );
-    } else if (
-      e instanceof Error &&
-      e.message.includes("loss is undefined or nan")
-    ) {
-      toaster.error(
-        "Training is not converging. Data potentially needs better preprocessing.",
-      );
-    } else if (
-      e instanceof Error &&
-      e.message.includes("Timeout while waiting for the latest model")
-    ) {
-      toaster.error(
-        "Timeout while waiting for the model syncing. Please rejoin the training.",
-      );
-    } else {
-      toaster.error("An error occurred during training.");
-    }
-    debug("while training: %o", e);
-  } finally {
-    await cleanupTrainingSession();
-  }
-
-  if (trainingCompleted) {
-    // printed only when the training is compeleted successfully
-    toaster.success("Training successfully completed");
-  }
-}
-
-async function cleanupTrainingSession() {
-  trainingGenerator.value = undefined;
-  // check if a cleanup callback has been initialized
-  if (cleanupDisco.value === undefined) return;
-  // create a local copy and set cleanupTrainingSessionFn to undefined
-  // to make sure we only call the cleanup function once
-  const cleanup = cleanupDisco.value;
-  cleanupDisco.value = undefined;
-  // Calling the cleanup function returns a promise
-  // awaiting the promise notifies the network that we are disconnecting
-  await cleanup();
-}
-
-async function stopTraining(): Promise<void> {
-  const ignoreStopper = (e: unknown): void => {
-    if (e !== stopper) throw e;
   };
-  // throwing stopper will be caught by startTraining and will interrupt the training
-  // but we want stopTraining to resolve successfully so we also catch it here and ignore it
-  await trainingGenerator.value?.throw(stopper).catch(ignoreStopper);
-  trainingGenerator.value = undefined;
-
-  await roundGenerator.value?.throw(stopper).catch(ignoreStopper);
-  roundGenerator.value = undefined;
-
-  await epochGenerator.value?.throw(stopper).catch(ignoreStopper);
-  epochGenerator.value = undefined;
-
-  // Cleanup the session, potentially already done if the
-  // stopper error was caught
-  await cleanupTrainingSession();
+  active.onerror = (event) => {
+    if (!isCurrentSession(session)) return;
+    if (phase.value.kind === "finishing") {
+      session.resolveClosed(event.message);
+      return;
+    }
+    showTrainingError(new Error(event.message));
+    closeWorker(session);
+  };
+  return { session, peerPort };
 }
+
+async function finishTraining(
+  session: Session,
+  message: Extract<FromWorker, { type: "finished" | "error" }>,
+): Promise<void> {
+  // The worker has answered; model decoding must not race the stop watchdog.
+  if (phase.value.kind === "stopping") clearTimeout(phase.value.timeout);
+  phase.value = { kind: "finishing", session };
+  // Report the training failure before decoding a possibly invalid partial model.
+  if (message.type === "error")
+    showTrainingError(
+      Object.assign(new Error(message.message), {
+        name: message.errorName ?? "Error",
+      }),
+    );
+  // Peer draining is bounded at 10 seconds. Allow cleanup to finish after the
+  // model has been returned, then terminate even if cleanup gets stuck.
+  let cleanupTimeout: ReturnType<typeof setTimeout> | undefined;
+  const cleanup = Promise.race([
+    session.closed,
+    new Promise<string>((resolve) => {
+      cleanupTimeout = setTimeout(
+        () => resolve("Worker cleanup timed out"),
+        12_000,
+      );
+    }),
+  ]);
+  try {
+    if (message.model !== undefined) {
+      const model = await modelDecode(message.model);
+      if (!isCurrentSession(session)) {
+        model.dispose();
+        return;
+      }
+      emit("model", model as Model<D>);
+    }
+    const cleanupError = await cleanup;
+    if (!isCurrentSession(session) || message.type === "error") return;
+    if (cleanupError !== undefined) showTrainingError(new Error(cleanupError));
+    else if (message.stopped) toaster.info("Training stopped");
+    else toaster.success("Training successfully completed");
+  } catch (error) {
+    if (message.type === "error")
+      debug("while recovering partial model: %o", error);
+    else showTrainingError(error);
+  } finally {
+    await cleanup;
+    clearTimeout(cleanupTimeout);
+    closeWorker(session);
+  }
+}
+
+function showTrainingError(e: unknown): void {
+  if (
+    e instanceof Error &&
+    e.name === "ClientCrashError" &&
+    e.message.includes("Failed to connect to peers of the round")
+  ) {
+    toaster.error(
+      "Client disconnected after multiple peer connection failures. Please rejoin the training.",
+    );
+  } else if (e instanceof Error && e.name === "ClientCrashError") {
+    toaster.error(
+      "The server has disconnected you due to an unexpected event.<br/> Feel free to rejoin the training.",
+    );
+  } else if (
+    e instanceof Error &&
+    e.message.includes("greater than WebGL maximum on this browser")
+  ) {
+    toaster.error(
+      "Unfortunately your browser doesn't support training this task.<br/>If you are on Firefox try using Chrome instead.",
+    );
+  } else if (
+    e instanceof Error &&
+    e.message.includes("loss is undefined or nan")
+  ) {
+    toaster.error(
+      "Training is not converging. Data potentially needs better preprocessing.",
+    );
+  } else if (
+    e instanceof Error &&
+    e.message.includes("Timeout while waiting for the latest model")
+  ) {
+    toaster.error(
+      "Timeout while waiting for the model syncing. Please rejoin the training.",
+    );
+  } else {
+    toaster.error("An error occurred during training.");
+  }
+  debug("while training: %o", e);
+}
+
+function closeWorker(session: Session): void {
+  if (!isCurrentSession(session)) return;
+  if (phase.value.kind === "stopping") clearTimeout(phase.value.timeout);
+  session.resolveClosed();
+  session.worker.terminate();
+  session.closePeerTransport?.();
+  phase.value = { kind: "idle" };
+}
+
+function stopTraining(): void {
+  if (phase.value.kind !== "training") return;
+  const { session } = phase.value;
+  // Only force termination if the worker cannot acknowledge the stop request.
+  const timeout = setTimeout(() => {
+    if (!isCurrentSession(session)) return;
+    closeWorker(session);
+    toaster.info("Training stopped");
+  }, 10_000);
+  phase.value = { kind: "stopping", session, timeout };
+  session.worker.postMessage({ type: "stop" } satisfies ToWorker);
+}
+
+onUnmounted(() => {
+  if (phase.value.kind !== "idle") closeWorker(phase.value.session);
+});
 </script>

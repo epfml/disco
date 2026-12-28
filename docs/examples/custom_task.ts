@@ -57,10 +57,10 @@ const customTask: TaskProvider<"tabular", "federated"> = {
         inputColumns: ["Age"],
         outputColumn: "Output",
         scheme: "federated",
-        aggregationStrategy: "mean",
+        aggregation: { strategy: "mean" },
         minNbOfParticipants: 2,
         tensorBackend: "tfjs",
-        privacy: undefined,
+        precommunication: undefined,
       },
     });
   },

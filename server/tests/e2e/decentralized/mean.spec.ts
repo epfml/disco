@@ -31,7 +31,7 @@ describe("end-to-end decentralized mean", { timeout: 50_000 }, () => {
     { timeout: 300_000 },
     async () => {
       await runTenCifar10Consensus({
-        aggregationStrategy: "mean",
+        aggregation: { strategy: "mean" },
         epochs: 3,
       });
     },

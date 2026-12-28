@@ -42,15 +42,15 @@ describe("end-to-end federated titanic", () => {
         ...baseTask,
         trainingInformation: {
           ...baseTask.trainingInformation,
-          aggregationStrategy: "byzantine",
-          minNbOfParticipants: 2,
-          privacy: {
-            byzantineFaultTolerance: {
+          aggregation: {
+            strategy: "byzantine",
+            params: {
               clippingRadius: 10,
               maxIterations: 1,
               beta: 0.9,
             },
           },
+          minNbOfParticipants: 2,
         },
       };
       const url = await startServer(defaultModels.TitanicClassifier, {

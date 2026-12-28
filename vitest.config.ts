@@ -10,11 +10,18 @@ export default defineConfig({
     },
   },
   test: {
-    setupFiles: "./testSetupImportTFJSNode.ts",
+    setupFiles: [
+      "./testSetupImportTFJSNode.ts",
+      "./discojs/testSetupTransformersCache.ts", // ran by every test worker to setup the custom cache
+    ],
     projects: [
       {
         extends: true,
-        test: { name: "discojs", include: ["discojs/**/*.spec.ts"] },
+        test: {
+          name: "discojs",
+          include: ["discojs/**/*.spec.ts"],
+          globalSetup: "./discojs/testSetupTransformersCache.ts", // caches GPT-2 before tests start
+        },
       },
       {
         extends: true,

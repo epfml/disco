@@ -63,7 +63,7 @@ In the federated case, the client iteratively trains on its local data, sends th
 The aggregator object is used by every nodes, clients and server. In the federated case, the server leverages an aggregator instance to aggregate the local weight updates it received into new model weights. In decentralized learning, the `Client` stores its peer's local weight updates into the aggregator which in turn aggregates the weights when it received enough updates. While the `FederatedClient` relies on an aggregator, it only receives weight updates from the server and the aggregator simply transmits the new weights to the `Trainer`. In fact, the federated client's aggregator works the same as in the decentralized scheme, but aggregates the updates whenever it receives an update. After aggregation, the `Trainer` pulls the aggregator's latest weights into the model.
 
 There are currently five aggregation strategies, three of them currently used by the webapp. The federated aggregation strategy simply average the weight updates, implemented by the `MeanAggregator`. `SecureAggregator` is used in decentralized learning, and implements secure-multi party computation. The `ByzantineRobustAggregator` implements a robust aggregation strategy by adding centered clipping and per-client momentum.
-The three above can be used in the decentralized case. As for the federated case, only the `MeanAggregator` and `ByzantineRobustAggregator` are available.
+The `aggregation` field in each `TrainingInformation.networkToSchema` entry defines which strategies that network supports. The CLI and task creation form derive their choices from those fields.
 The two others unused aggregators are the `PercentileClippingAggregator` and the `SecureHistoryAggregator`.
 
 ## Disco

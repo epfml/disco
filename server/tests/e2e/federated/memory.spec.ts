@@ -20,7 +20,7 @@ describe("end-to-end federated memory", () => {
         trainingInformation: {
           ...baseTask.trainingInformation,
           scheme: "federated",
-          aggregationStrategy: "mean",
+          aggregation: { strategy: "mean" },
           epochs: 10,
           roundDuration: 1,
           minNbOfParticipants: 2,
@@ -150,7 +150,7 @@ describe("end-to-end federated memory", () => {
         trainingInformation: {
           ...baseTask.trainingInformation,
           scheme: "federated",
-          aggregationStrategy: "mean",
+          aggregation: { strategy: "mean" },
           epochs: 1,
           roundDuration: 1,
           minNbOfParticipants: 2,

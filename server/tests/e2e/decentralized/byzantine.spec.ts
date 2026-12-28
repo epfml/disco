@@ -7,15 +7,15 @@ describe("end-to-end decentralized byzantine", { timeout: 50_000 }, () => {
     { timeout: 300_000 },
     async () => {
       await runTenCifar10Consensus({
-        aggregationStrategy: "byzantine",
-        epochs: 3,
-        privacy: {
-          byzantineFaultTolerance: {
+        aggregation: {
+          strategy: "byzantine",
+          params: {
             clippingRadius: 10,
             maxIterations: 1,
             beta: 0.9,
           },
         },
+        epochs: 3,
       });
     },
   );

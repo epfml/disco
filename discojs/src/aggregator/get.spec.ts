@@ -2,11 +2,12 @@ import { Set } from "immutable";
 import { describe, expect, it } from "vitest";
 
 import type { Task } from "#task/index";
+import { TrainingInformation, parseAggregationConfig } from "#task/index";
 import { defaultTasks } from "#root/index";
 import { WeightsContainer } from "#weights/index";
 import { MeanAggregator } from "#aggregator/mean";
 import { ByzantineRobustAggregator } from "#aggregator/byzantine";
-import { getFederatedServerAggregator } from "#aggregator/get";
+import { getAggregator, getFederatedServerAggregator } from "#aggregator/get";
 
 async function getByzantineTask(): Promise<Task<"tabular", "federated">> {
   const task = await defaultTasks.titanic.getTask();
@@ -14,13 +15,27 @@ async function getByzantineTask(): Promise<Task<"tabular", "federated">> {
     ...task,
     trainingInformation: {
       ...task.trainingInformation,
-      aggregationStrategy: "byzantine",
-      privacy: {
-        byzantineFaultTolerance: {
+      aggregation: {
+        strategy: "byzantine",
+        params: {
           clippingRadius: 2,
           maxIterations: 1,
           beta: 0.9,
         },
+      },
+    },
+  };
+}
+
+async function getSecureTask(): Promise<Task<"image", "decentralized">> {
+  const task = await defaultTasks.cifar10.getTask();
+  return {
+    ...task,
+    trainingInformation: {
+      ...task.trainingInformation,
+      aggregation: {
+        strategy: "secure",
+        params: { maxShareValue: 100 },
       },
     },
   };
@@ -35,6 +50,22 @@ describe("federated server aggregator", () => {
 
   it("builds a byzantine aggregator from the task", async () => {
     const aggregator = getFederatedServerAggregator(await getByzantineTask());
+    expect(aggregator).to.be.instanceOf(ByzantineRobustAggregator);
+  });
+
+  it("builds a byzantine aggregator with custom aggregation params", async () => {
+    const task = await defaultTasks.titanic.getTask();
+    const taskWithStrategy: Task<"tabular", "federated"> = {
+      ...task,
+      trainingInformation: {
+        ...task.trainingInformation,
+        aggregation: {
+          strategy: "byzantine",
+          params: { clippingRadius: 2.5, maxIterations: 3, beta: 0.8 },
+        },
+      },
+    };
+    const aggregator = getFederatedServerAggregator(taskWithStrategy);
     expect(aggregator).to.be.instanceOf(ByzantineRobustAggregator);
   });
 
@@ -65,5 +96,125 @@ describe("federated server aggregator", () => {
 
     expect(await WeightsContainer.of([1]).equals(await aggregated)).to.be.true;
     expect(aggregator.round).to.equal(1);
+  });
+});
+
+describe("getAggregator", () => {
+  it("rejects secure aggregation with a federated override", async () => {
+    const task = await getSecureTask();
+
+    expect(() => getAggregator(task, { scheme: "federated" })).to.throw(
+      /not supported for federated training/,
+    );
+  });
+
+  it.each([
+    { strategy: "byzantine", getTask: getByzantineTask },
+    { strategy: "secure", getTask: getSecureTask },
+  ])(
+    "uses mean for a local override on a $strategy task",
+    async ({ strategy, getTask }) => {
+      const task = await getTask();
+
+      expect(getAggregator(task, { scheme: "local" })).to.be.instanceOf(
+        MeanAggregator,
+      );
+      expect(task.trainingInformation.aggregation.strategy).to.equal(strategy);
+    },
+  );
+});
+
+describe("aggregation config parsing", () => {
+  it("resolves defaults for byzantine and secure", () => {
+    expect(
+      parseAggregationConfig("federated", {
+        strategy: "byzantine",
+      }),
+    ).to.deep.equal({
+      strategy: "byzantine",
+      params: { clippingRadius: 1.0, maxIterations: 1, beta: 0.9 },
+    });
+
+    expect(
+      parseAggregationConfig("decentralized", {
+        strategy: "secure",
+      }),
+    ).to.deep.equal({
+      strategy: "secure",
+      params: { maxShareValue: 100 },
+    });
+  });
+
+  it("ignores the selected strategy and its parameters for local training", () => {
+    const config = Object.freeze({
+      strategy: "secure" as const,
+      params: { maxShareValue: 250 },
+    });
+
+    expect(parseAggregationConfig("local", config)).to.deep.equal({
+      strategy: "mean",
+    });
+  });
+
+  it("rejects unknown or misspelled keys and params on mean", () => {
+    expect(() =>
+      parseAggregationConfig("federated", {
+        strategy: "byzantine",
+        params: { clipingRadius: 2.0 },
+      }),
+    ).to.throw();
+
+    expect(() =>
+      parseAggregationConfig("federated", {
+        strategy: "mean",
+        params: { clippingRadius: 1.0 },
+      }),
+    ).to.throw();
+  });
+});
+
+describe("precommunication config parsing", () => {
+  const baseFederated = {
+    scheme: "federated" as const,
+    minNbOfParticipants: 2,
+    aggregation: { strategy: "mean" as const },
+  };
+
+  it("normalizes empty precommunication to undefined and applies privacy default clippingRadius", () => {
+    expect(
+      TrainingInformation.networkToSchema.federated.parse({
+        ...baseFederated,
+        precommunication: {},
+      }).precommunication,
+    ).to.be.undefined;
+
+    expect(
+      TrainingInformation.networkToSchema.federated.parse({
+        ...baseFederated,
+        precommunication: {
+          privacy: { epsilon: 1, delta: 1e-5 },
+        },
+      }).precommunication,
+    ).to.deep.equal({
+      privacy: { clippingRadius: 1, epsilon: 1, delta: 1e-5 },
+    });
+  });
+
+  it("rejects unknown keys inside precommunication or privacy", () => {
+    expect(() =>
+      TrainingInformation.networkToSchema.federated.parse({
+        ...baseFederated,
+        precommunication: { unknownField: true },
+      }),
+    ).to.throw();
+
+    expect(() =>
+      TrainingInformation.networkToSchema.federated.parse({
+        ...baseFederated,
+        precommunication: {
+          privacy: { epsilon: 1, delta: 1e-5, extra: 2 },
+        },
+      }),
+    ).to.throw();
   });
 });

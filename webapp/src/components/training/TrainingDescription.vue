@@ -71,8 +71,8 @@
             <th>Differential Privacy: Noise Scale</th>
             <td>
               {{
-                task.trainingInformation.privacy?.differentialPrivacy
-                  ?.epsilon ?? "Unused"
+                task.trainingInformation.precommunication?.privacy?.epsilon ??
+                "Unused"
               }}
             </td>
           </tr>
@@ -80,7 +80,7 @@
             <th>Differential Privacy: Delta</th>
             <td>
               {{
-                task.trainingInformation.privacy?.differentialPrivacy?.delta ??
+                task.trainingInformation.precommunication?.privacy?.delta ??
                 "Unused"
               }}
             </td>
@@ -89,28 +89,38 @@
             <th>Differential Privacy: Default Clipping Radius</th>
             <td>
               {{
-                task.trainingInformation.privacy?.differentialPrivacy
+                task.trainingInformation.precommunication?.privacy
                   ?.clippingRadius ?? "Unused"
               }}
             </td>
           </tr>
-          <tr>
-            <th>Byzantine Fault Tolerance: Clipping Radius</th>
-            <td>
-              {{
-                (task.trainingInformation.privacy === undefined
-                  ? undefined
-                  : "byzantineFaultTolerance" in
-                      task.trainingInformation.privacy
-                    ? task.trainingInformation.privacy.byzantineFaultTolerance
-                        ?.clippingRadius
-                    : undefined) ?? "Unused"
-              }}
-            </td>
-          </tr>
-          <tr v-if="task.trainingInformation.aggregationStrategy === 'secure'">
+          <template
+            v-if="task.trainingInformation.aggregation.strategy === 'byzantine'"
+          >
+            <tr>
+              <th>Byzantine Fault Tolerance: Clipping Radius</th>
+              <td>
+                {{ task.trainingInformation.aggregation.params.clippingRadius }}
+              </td>
+            </tr>
+            <tr>
+              <th>Byzantine Fault Tolerance: Max Iterations</th>
+              <td>
+                {{ task.trainingInformation.aggregation.params.maxIterations }}
+              </td>
+            </tr>
+            <tr>
+              <th>Byzantine Fault Tolerance: Momentum (Beta)</th>
+              <td>
+                {{ task.trainingInformation.aggregation.params.beta }}
+              </td>
+            </tr>
+          </template>
+          <tr v-if="task.trainingInformation.aggregation.strategy === 'secure'">
             <th>Maximum Value of Shares used in Secure Aggregation</th>
-            <td>{{ task.trainingInformation.maxShareValue ?? "Unused" }}</td>
+            <td>
+              {{ task.trainingInformation.aggregation.params.maxShareValue }}
+            </td>
           </tr>
         </tbody>
       </table>

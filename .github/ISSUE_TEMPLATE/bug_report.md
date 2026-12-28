@@ -30,3 +30,9 @@ If applicable, add screenshots to help explain your problem.
 
 **Additional context**
 Add any other context about the problem here.
+
+### AI disclosure
+
+- Did you use AI for this issue? yes/no
+- If yes, how did you use AI:
+- Is this issue description fully written by an LLM? yes/no

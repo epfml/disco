@@ -18,10 +18,11 @@ export default defineConfigWithVueTs(
           allowDefaultProject: [
             "eslint.config.js",
             "isomorphic-{wrtc,ws}/{{browser,node}.js,types.d.ts}",
+            "patches/*/index.js",
             "testSetupImportTFJSNode.ts",
             "vitest.config.ts",
           ],
-          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 9, // Increased from 8 for more default project files (isomorphic-ws)
+          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 11, // Increased from 8 for more default project files (isomorphic-ws, patches)
         },
       },
     },
@@ -52,6 +53,11 @@ export default defineConfigWithVueTs(
       ],
       "@typescript-eslint/consistent-type-imports": "error",
     },
+  },
+  {
+    // tfjs-node and node-pre-gyp load the shims with require(), so they are CommonJS
+    files: ["patches/**"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   {
     files: ["webapp/**"],

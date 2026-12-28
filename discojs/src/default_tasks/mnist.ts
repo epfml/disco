@@ -35,16 +35,15 @@ export const mnist: TaskProvider<"image", "decentralized"> = {
         IMAGE_W: 28,
         LABEL_LIST: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
         scheme: "decentralized",
-        aggregationStrategy: "byzantine",
-        privacy: {
-          byzantineFaultTolerance: {
+        aggregation: {
+          strategy: "byzantine",
+          params: {
             clippingRadius: 10,
             maxIterations: 1,
             beta: 0.9,
           },
         },
         minNbOfParticipants: 4,
-        maxShareValue: 100,
         tensorBackend: "tfjs",
         maxConnectionRetry: 3,
         maxPeerConnectionTime: 60_000,
