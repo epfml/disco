@@ -1,6 +1,6 @@
 """
 Pick the learning rate of each task and heterogeneity level from a learning-rate sweep
-(e.g. results/es_lr_r75 for H0, results/es_lr_H1_r100, results/es_lr_H2_r125)
+(e.g. results/es_lr_r75 for H0, results/es_lr_H1_r100, results/es_lr_H2_r125, results/es_lr_H3_r100)
 
 Score of a run: the best validation accuracy of the global model over the rounds, after smoothing
 (postAggregationValidationAccuracy, averaged over the clients and weighted by their validation samples,
@@ -9,7 +9,7 @@ The test set is never used.
 
 A sweep over seeds (results/<suite>/<testID>_s<seed>) is averaged per task, level and learning rate:
 the score of a learning rate is the mean of the scores of its seeds, its rounds (peak, plateau) their medians.
-The level (H0, H1, H2) is the folder of the partitions: a learning rate is picked for each level found in the sweep.
+The level (H0, H1, H2, H3) is the folder of the partitions: a learning rate is picked for each level found in the sweep.
 
 Per task (dataset and model) and level, the learning rates whose score is within TOLERANCE of the best are tied.
 Among them, those that plateau within the rounds are kept: the smoothed accuracy first comes within TOLERANCE
@@ -41,7 +41,7 @@ GROUP = ["task", "level"]  # a learning rate is picked for each
 
 
 def score_runs(folder: Path, alpha: float, tolerance: float) -> pd.DataFrame:
-    """One row per run: task, level (H0, H1 or H2, empty if unknown), learning rate, seed, score and round of the smoothed peak,
+    """One row per run: task, level (H0 to H3, empty if unknown), learning rate, seed, score and round of the smoothed peak,
     plateau round (the first within `tolerance` of the peak), last validation accuracy"""
     rows = []
     for run_folder in sorted(p for p in folder.iterdir() if p.is_dir()):

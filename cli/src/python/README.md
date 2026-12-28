@@ -87,7 +87,7 @@ Runs without the outputs above are skipped.
 
 ### `early-stopping/pick_lr.py`
 
-Picks the learning rate of each task and heterogeneity level from a learning-rate sweep: `python pick_lr.py [experiment]` (default `es_lr_r75`, the sweep of `experiments/es_lr_r75.json`: H0, 75 rounds, seeds 0, 1 and 2; `es_lr_H1_r100` and `es_lr_H2_r125` are the sweeps of H1 and H2, with their rounds in the benchmark).
+Picks the learning rate of each task and heterogeneity level from a learning-rate sweep: `python pick_lr.py [experiment]` (default `es_lr_r75`, the sweep of `experiments/es_lr_r75.json`: H0, 75 rounds, seeds 0, 1 and 2; `es_lr_H1_r100` and `es_lr_H2_r125` are the sweeps of H1 and H2, with their rounds in the benchmark; `es_lr_H3_r100` is the sweep of H3, the quantity skew, over 100 rounds).
 A run scores the best smoothed validation accuracy of the global model over the rounds (the test set is never used), and a learning rate scores the mean over its seeds.
 Learning rates within `--tolerance` (default 1 point) of the best are tied. Among them, those that plateau are kept: the smoothed accuracy first comes within the tolerance of its peak at least `--patience` rounds (default 15, the largest patience replayed by the notebooks) before the last, so that the patience rules can fire. The smallest is picked.
 A pick is flagged when no tied learning rate plateaus (the smallest tied one is then picked: the rounds are too few) and when it is at the edge of the grid.
