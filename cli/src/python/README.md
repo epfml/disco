@@ -141,7 +141,7 @@ For each seed, the runner:
 
 `--seeds 1 2` runs these seeds instead of the suite's, and also works on a suite without `seeds`. The partitions of each seed are written by
 `python datasets/ES-benchmark/prepare_datasets.py --seeds 0 1 2`; the test sets are the same for every seed.
-See `experiments/es_grid_r125_seeds.json`.
+See `experiments/es_grid_final.json`, the final grid of the ES benchmark: every task on H0 to H3 over the seeds 0 to 9 (240 runs), whose partitions are written with `--seeds 0 1 2 3 4 5 6 7 8 9`.
 
 **Important Notes**
 
