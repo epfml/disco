@@ -39,8 +39,8 @@
               :disabled="readonly"
               @change="onTypeChange"
             >
-              <option value="numerical">numerical</option>
-              <option value="categorical">categorical</option>
+              <option value="numerical">Numerical</option>
+              <option value="categorical">Categorical</option>
             </select>
 
             <div
@@ -88,9 +88,9 @@
               :disabled="readonly"
               @change="onMissingChange"
             >
-              <option value="raise">No NA allowed</option>
-              <option value="delete-row">Delete row</option>
-              <option value="impute">Impute</option>
+              <option value="raise">Not allowed (data connection fails if some data is missing)</option>
+              <option value="delete-row">Delete row (drop the entire datapoint if any feature is missing)</option>
+              <option value="impute">Fill missing data</option>
             </select>
 
             <div
@@ -102,19 +102,19 @@
                   Imputation
                 </span>
                 <select
-                  aria-label="Imputation"
+                  aria-label="Imputation method (how to fill missing data)"
                   :class="controlClass"
                   :value="feature.imputation"
                   :disabled="readonly"
                   @change="onImputationChange"
                 >
                   <template v-if="feature.type === 'numerical'">
-                    <option value="mean">mean</option>
-                    <option value="constant">domain-based constant</option>
+                    <option value="mean">Average value</option>
+                    <option value="constant">Constant value</option>
                   </template>
                   <template v-else>
-                    <option value="mode">mode</option>
-                    <option value="constant">domain-based constant</option>
+                    <option value="mode">Mode (most frequent category)</option>
+                    <option value="constant">Constant value</option>
                   </template>
                 </select>
               </div>
@@ -138,7 +138,7 @@
             </div>
           </FormLabel>
 
-          <FormLabel v-if="feature.type === 'numerical'" label="Scale">
+          <FormLabel v-if="feature.type === 'numerical'" label="Feature Scaling">
             <select
               :class="controlClass"
               :value="feature.scaling"
@@ -152,7 +152,7 @@
             </select>
           </FormLabel>
 
-          <FormLabel v-if="feature.type === 'categorical'" label="Encode">
+          <FormLabel v-if="feature.type === 'categorical'" label="Category Encoding">
             <select
               :class="controlClass"
               :value="feature.encoding"
@@ -160,7 +160,7 @@
               @change="onEncodingChange"
             >
               <option value="one-hot">One-Hot</option>
-              <option value="hash">Hash</option>
+              <option value="hash">Hash Encoding (or Feature Hashing)</option>
             </select>
 
             <div

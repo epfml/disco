@@ -135,7 +135,7 @@
                   :columns="featureDefinitionColumns"
                   :rows="featureDefinitionRows"
                   :category-lists="featureCategoryLists"
-                  empty-message="No column"
+                  empty-message="No columns yet"
                   @edit="openFeature"
                   @delete="openDeleteFeature"
                 />
@@ -158,7 +158,7 @@
             >
               <FormField
                 name="trainingInformation.outputColumnName"
-                placeholder="predicated_value"
+                placeholder="predicted_value"
                 as="input"
               />
             </FormLabel>
