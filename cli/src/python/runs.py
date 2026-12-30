@@ -27,8 +27,28 @@ class Run:
     test: pd.DataFrame | None  # loss and accuracy of the global model after each round, indexed by round
     # With prepared partitions (client_<i>/train.csv and val.csv)
     sizes: pd.DataFrame | None  # n_train and n_val of each client
-    class_counts: pd.DataFrame | None  # samples of each class per client, training and validation
+    train_counts: pd.DataFrame | None  # samples of each class per client in its training set (clients x classes)
+    val_counts: pd.DataFrame | None  # same, validation set
+    test_counts: pd.Series | None  # samples of each class in the test set (--testDatasetPath)
     cli_log: str | None  # output of the CLI, written by run_experiments.py
+
+    @property
+    def class_counts(self) -> pd.DataFrame | None:
+        """Samples of each class per client, training and validation"""
+        return None if self.train_counts is None else self.train_counts + self.val_counts
+
+    @property
+    def n_classes(self) -> int | None:
+        """Classes of the task: its label list, or else the labels seen in the partitions and the test set"""
+        if self.task.get("LABEL_LIST"):
+            return len(self.task["LABEL_LIST"])
+        seen = set()
+        for counts in (self.train_counts, self.val_counts):
+            if counts is not None:
+                seen |= set(counts.columns[counts.sum() > 0])
+        if self.test_counts is not None:
+            seen |= set(self.test_counts.index)
+        return len(seen) or None
 
     @property
     def n_clients(self) -> int:
@@ -130,19 +150,61 @@ def load_run(folder) -> Run:
     if (folder / "test_log.jsonl").exists() and (folder / "test_log.jsonl").stat().st_size > 0:
         test = pd.read_json(folder / "test_log.jsonl", lines=True).set_index("round")
 
-    sizes = class_counts = None
+    column = task.get("outputColumn", "label")  # tabular tasks name their label column
+    sizes = train_counts = val_counts = None
     partitions = CLI / args["datasetPath"] if args.get("datasetPath") else None
     if partitions is not None and (partitions / "client_0" / "train.csv").exists():
-        column = task.get("outputColumn", "label")  # tabular tasks name their label column
         labels = {
             (i, split): read_labels(partitions / f"client_{i}" / f"{split}.csv", column)
             for i in range(n_clients)
             for split in ("train", "val")
         }
         sizes = pd.DataFrame({f"n_{split}": [len(labels[i, split]) for i in range(n_clients)] for split in ("train", "val")})
-        class_counts = pd.DataFrame([Counter(labels[i, "train"] + labels[i, "val"]) for i in range(n_clients)]).fillna(0).astype(int)
-        class_counts = class_counts[sorted(class_counts.columns)]
+        counts = {split: pd.DataFrame([Counter(labels[i, split]) for i in range(n_clients)], index=range(n_clients))
+                  for split in ("train", "val")}
+        classes = sorted(counts["train"].columns.union(counts["val"].columns))  # same columns for both splits
+        train_counts, val_counts = (counts[s].reindex(columns=classes).fillna(0).astype(int) for s in ("train", "val"))
+
+    test_counts = None
+    test_labels = CLI / args["testDatasetPath"] if args.get("testDatasetPath") else None
+    if test_labels is not None and test_labels.is_file() and test_labels.suffix == ".csv":
+        test_counts = pd.Series(Counter(read_labels(test_labels, column))).sort_index()
 
     cli_log = (folder / "cli.log").read_text(errors="replace") if (folder / "cli.log").exists() else None
 
-    return Run(folder, args, task, logs, complete, test, sizes, class_counts, cli_log)
+    return Run(folder, args, task, logs, complete, test, sizes, train_counts, val_counts, test_counts, cli_log)
+
+
+def baselines(run: Run) -> pd.DataFrame | None:
+    """
+    Accuracy of two trivial predictors on each client's training and validation sets and on the test set, one row per client:
+    - random: every client predicts a class uniformly at random for every sample, expected accuracy 1 / classes on any data
+    - majority: every client predicts for every sample the most frequent class of its training set (ties: first class by name)
+    Columns random, majority_train, majority_val, majority_test (NaN without the data). None without prepared partitions
+    """
+    if run.train_counts is None:
+        return None
+    majority = run.train_counts.idxmax(axis=1)  # class predicted by each client
+    hit = lambda counts: pd.Series([counts.loc[i, c] for i, c in majority.items()], index=majority.index)
+    with np.errstate(invalid="ignore", divide="ignore"):  # empty validation sets: NaN
+        df = pd.DataFrame({
+            "random": 1 / run.n_classes if run.n_classes else np.nan,
+            "majority_train": hit(run.train_counts) / run.train_counts.sum(axis=1),
+            "majority_val": hit(run.val_counts) / run.val_counts.sum(axis=1),
+            "majority_test": (majority.map(run.test_counts).fillna(0) / run.test_counts.sum()
+                              if run.test_counts is not None else np.nan),
+        })
+    return df.rename_axis("client")
+
+
+def majority_accuracy(run: Run, split: str) -> float:
+    """
+    Majority-class accuracy of the clients on split (train, val or test), averaged over the clients as the curves of the notebooks:
+    weighted by the clients' samples on their training and validation sets, a plain mean on the test set. NaN without the data
+    """
+    base = baselines(run)
+    if base is None:
+        return np.nan
+    values = base[f"majority_{split}"].dropna()
+    weights = run.sizes.loc[values.index, f"n_{split}"] if split in ("train", "val") else pd.Series(1, index=values.index)
+    return float((values * weights).sum() / weights.sum()) if weights.sum() else np.nan
