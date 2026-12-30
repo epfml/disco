@@ -14,7 +14,7 @@ Partitions:
     proportions of the label skew and the client sizes of the quantity skew. The train and test sets are the same for every seed.
 
 Needs:
-  - Raw CIFAR-10 data in datasets/ES-benchmark/raw/cifar10, downloadable from https://cave.cs.toronto.edu/kriz/cifar-10-python.tar.gz
+  - Raw CIFAR-10 data in datasets/ES-benchmark/raw/cifar10, downloadable from https://www.cs.toronto.edu/~kriz/cifar-10-python.tar.gz
   - Raw CIFAR-100 data in datasets/ES-benchmark/raw/cifar100, downloadable from https://www.cs.toronto.edu/~kriz/cifar-100-python.tar.gz
     (the files of the archive's cifar-100-python/ folder: meta, train, test)
 
@@ -64,7 +64,7 @@ MIN_SAMPLES = 10  # smallest client of the quantity skew, as NIID-Bench
 LEVELS = (("H0", False, False), ("H1", 0.5, False), ("H2", 0.1, False), ("H3", False, 0.5))
 TEST_SEED = 0  # Covertype has no official test set: it is drawn with this seed, the same for every partition seed
 
-CIFAR10_URL = "https://cave.cs.toronto.edu/kriz/cifar-10-python.tar.gz"
+CIFAR10_URL = "https://www.cs.toronto.edu/~kriz/cifar-10-python.tar.gz"
 CIFAR100_URL = "https://www.cs.toronto.edu/~kriz/cifar-100-python.tar.gz"
 COVERTYPE_URL = "https://www.kaggle.com/datasets/aashish31476/covertype-dataset/download?datasetVersionNumber=2"
 
