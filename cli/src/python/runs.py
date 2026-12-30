@@ -64,6 +64,12 @@ class Run:
         """(rounds + 1, parameters): global model round r starts from (0: initial model, r + 1: after the aggregation of round r)"""
         return np.stack([self._round_model("global_init")] + [self._round_model(f"global_{r}") for r in range(self.rounds)])
 
+    def round_models(self, r: int) -> tuple[np.ndarray, np.ndarray]:
+        """Models of round r alone: the global model it starts from (parameters) and the clients after their local training
+        (clients, parameters). To go round by round: client_models holds every round in memory, gigabytes on the large models"""
+        start = self._round_model("global_init" if r == 0 else f"global_{r - 1}")
+        return start, np.stack([self._round_model(f"client{i}_{r}") for i in range(self.n_clients)])
+
 
 def read_labels(csv_path: Path, column: str) -> list[str]:
     with open(csv_path, newline="") as f:

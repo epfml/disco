@@ -4,8 +4,12 @@ A rule gives its stop round, the last round it trains,
 and keeps the global model of that round. None means the rule never fires: the run trains every round.
 """
 
+import json
+
 import numpy as np
 import pandas as pd
+
+CONFLICT_CACHE = "conflict_rate.json"  # in the folder of the run, written by cached_conflict_rate
 
 VALIDATION_RULES = {  # name: (signal, minimize)
     "val loss": ("val_loss", True),
@@ -33,11 +37,12 @@ def missing(run) -> str | None:
 
 def signals(run, alpha: float) -> pd.DataFrame:
     """One row per round: test loss and accuracy, validation loss and accuracy (raw, and smoothed
-    with weight alpha on the new value), training loss and accuracy, and conflict rate (raw and smoothed)"""
+    with weight alpha on the new value), training loss and accuracy, and conflict rate (raw and smoothed).
+    The conflict rate is read from the cache of the run if it has one, and written to it otherwise"""
     df = run.test.add_prefix("test_").join(validation(run).add_prefix("val_")).join(training(run).add_prefix("train_"))
     for metric in ("loss", "accuracy"):
         df[f"val_{metric}_smoothed"] = df[f"val_{metric}"].ewm(alpha=alpha, adjust=False).mean()
-    df["conflict_rate"] = conflict_rate(cosines(run))
+    df["conflict_rate"] = cached_conflict_rate(run)
     df["conflict_rate_smoothed"] = df["conflict_rate"].ewm(alpha=alpha, adjust=False).mean()
     return df
 
@@ -86,10 +91,30 @@ def training(run) -> pd.DataFrame:
 
 def cosines(run) -> np.ndarray:
     """(rounds, clients, clients): cosines between the clients' updates of each round"""
-    starts = run.global_models[:-1, None]  # global_models[r]: the model round r starts from
-    updates = (run.client_models - starts).astype(np.float64)
-    updates /= np.linalg.norm(updates, axis=2, keepdims=True) # normalize each client's update vector
-    return updates @ updates.transpose(0, 2, 1) # product gives cosines between clients' updates, shape: rounds, clients, clients
+    return update_cosines(run.client_models, run.global_models[:-1, None])  # global_models[r]: the model round r starts from
+
+
+def update_cosines(client_models: np.ndarray, starts: np.ndarray) -> np.ndarray:
+    """(..., clients, clients): cosines between the clients' updates, client_models (..., clients, parameters) minus starts"""
+    updates = (client_models - starts).astype(np.float64)
+    updates /= np.linalg.norm(updates, axis=-1, keepdims=True) # normalize each client's update vector
+    return updates @ updates.swapaxes(-1, -2) # product gives cosines between clients' updates
+
+
+def cached_conflict_rate(run) -> pd.Series:
+    """conflict_rate of the run, kept in CONFLICT_CACHE in its folder: it is the only signal that reads the round models,
+    gigabytes on the large models. Computed again when the run has trained more rounds than the cache holds"""
+    cache = run.folder / CONFLICT_CACHE
+    if cache.exists():
+        rates = json.loads(cache.read_text())
+        if len(rates) == run.rounds:
+            return pd.Series(rates)
+    # round by round: cosines(run) would hold the models of every round in memory
+    rates = conflict_rate(np.stack([update_cosines(clients, start) for start, clients in map(run.round_models, range(run.rounds))]))
+    partial = cache.with_suffix(".tmp")  # renamed once whole: an interrupted write leaves no truncated cache
+    partial.write_text(json.dumps(rates.tolist()))
+    partial.replace(cache)
+    return rates
 
 
 def conflict_rate(cos: np.ndarray) -> pd.Series:
