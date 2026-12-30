@@ -5,6 +5,6 @@
   "type": "commonjs",
   "main": "index.js",
   "dependencies": {
-    "tar": "8.1.0"
+    "tar": "8.2.2"
   }
 }
