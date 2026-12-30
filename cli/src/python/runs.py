@@ -42,6 +42,15 @@ class Run:
     def scheme(self) -> str | None:
         return self.task.get("scheme")
 
+    @property
+    def aggregation(self) -> str | None:
+        """Aggregation strategy, with its parameters if any. Runs from before `aggregation` have only `aggregationStrategy`"""
+        config = self.task.get("aggregation")
+        if config is None:
+            return self.task.get("aggregationStrategy")
+        params = ", ".join(f"{k}={json.dumps(v)}" for k, v in (config.get("params") or {}).items())
+        return config["strategy"] + (f" ({params})" if params else "")
+
     # Round models (--saveRoundModels), float32 arrays in round_models/:
     # global_init: initial model, global_<r>: global model after the aggregation of round r (seen by client 0),
     # client<i>_<r>: model of client i after its local training of round r, before aggregation
