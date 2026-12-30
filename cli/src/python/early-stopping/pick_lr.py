@@ -144,7 +144,7 @@ def main() -> None:
     parser.add_argument("--alpha", type=float, default=0.5, help="weight of the new value in the smoothing, 1: no smoothing (default 0.5)")
     parser.add_argument("--tolerance", type=float, default=0.01, help="accuracy within which learning rates are tied, and within which of its peak a run has plateaued (default 0.01: 1 point)")
     parser.add_argument("--patience", type=int, default=15,
-                        help="rounds a learning rate must stay within the tolerance of its peak to plateau: the largest patience replayed by the analysis notebooks, 0: no filter (default 15)")
+                        help="rounds a learning rate must stay within the tolerance of its peak to plateau: the patience rules up to it can fire (analyse_es_experiment.ipynb replays up to 39), 0: no filter (default 15)")
     parser.add_argument("--out", type=Path, help="write the picked learning rate of each task and level (<task>_<level>) to this JSON file")
     args = parser.parse_args()
 

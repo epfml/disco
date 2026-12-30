@@ -56,10 +56,11 @@ def stops(signals: pd.DataFrame, patience: int, min_delta: float, threshold: flo
 
 def sweep(signals: pd.DataFrame, patiences, thresholds, min_delta: float) -> pd.DataFrame:
     """Stop round and test accuracy of the kept model for every setting:
-    each patience for the validation rules, each threshold for the FLrce rules. A rule that never fires stops at the last round"""
+    each patience for the validation rules, each threshold for the FLrce rules. A rule that never fires (fired is False) stops at the last round"""
     rows = [(name, p, patience_stop(signals[s], p, min_delta, minimize)) for name, (s, minimize) in VALIDATION_RULES.items() for p in patiences]
     rows += [(name, t, threshold_stop(signals[s], t)) for name, s in THRESHOLD_RULES.items() for t in thresholds]
     df = pd.DataFrame(rows, columns=["rule", "setting", "stop_round"])
+    df["fired"] = df["stop_round"].notna()
     df["stop_round"] = df["stop_round"].fillna(signals.index[-1]).astype(int)
     df["test_accuracy"] = signals["test_accuracy"].loc[df["stop_round"]].to_numpy()
     return df

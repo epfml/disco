@@ -83,13 +83,14 @@ The run needs `--validationMode both`, `--testDatasetPath` and `--saveRoundModel
 ### `early-stopping/analyse_es_experiment.ipynb`
 
 Notebook replaying the same rules on every run of an experiment folder (set `EXPERIMENT`), one row per run: where each rule stops against the test accuracy of each run, and which patience or conflict threshold works for every run.
-Runs without the outputs above are skipped.
+Runs without the outputs above are skipped, and so are those left out of the analysis: the (dataset, heterogeneity level) pairs of `REMOVE_COMBINATIONS` (covertype on H2, whose training is not stable) and the run folders of `REMOVE_RUN` (a run whose test accuracy drops drastically in its last few rounds). Their results stay in the folder.
+The runs are loaded in parallel. The first load of a run reads its round models (16 minutes for the 240 runs of `es_grid_final`, 380 GB, then 1 minute) and writes its conflict rates to `conflict_rate.json` in the folder of the run. The next loads, of both notebooks, read that file instead: delete it to compute the conflict rates again.
 
 ### `early-stopping/pick_lr.py`
 
 Picks the learning rate of each task and heterogeneity level from a learning-rate sweep: `python pick_lr.py [experiment]` (default `es_lr_r75`, the sweep of `experiments/es_lr_r75.json`: H0, 75 rounds, seeds 0, 1 and 2; `es_lr_H1_r100` and `es_lr_H2_r125` are the sweeps of H1 and H2, with their rounds in the benchmark; `es_lr_H3_r100` is the sweep of H3, the quantity skew, over 100 rounds).
 A run scores the best smoothed validation accuracy of the global model over the rounds (the test set is never used), and a learning rate scores the mean over its seeds.
-Learning rates within `--tolerance` (default 1 point) of the best are tied. Among them, those that plateau are kept: the smoothed accuracy first comes within the tolerance of its peak at least `--patience` rounds (default 15, the largest patience replayed by the notebooks) before the last, so that the patience rules can fire. The smallest is picked.
+Learning rates within `--tolerance` (default 1 point) of the best are tied. Among them, those that plateau are kept: the smoothed accuracy first comes within the tolerance of its peak at least `--patience` rounds (default 15) before the last, so that the patience rules up to that patience can fire: `analyse_es_experiment.ipynb` replays patiences up to 39. The smallest is picked.
 A pick is flagged when no tied learning rate plateaus (the smallest tied one is then picked: the rounds are too few) and when it is at the edge of the grid.
 `--out picked.json` writes the picked learning rate of each task and level.
 
