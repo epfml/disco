@@ -49,6 +49,8 @@ The process is as follows:
 
 This allows the remaining participants to continue training even when one or more peers fail to establish connections.
 
+When a client disconnects, it drains the peer connections before closing its signaling WebSocket. The client stops handling incoming messages at the start of the WebSocket close handshake so late ICE candidates cannot reach a closed peer pool.
+
 ### Model Syncing for Participants Joining in the Middle of Training
 
 Participants that join in the middle of training need to receive the latest model before they can participate in future rounds. In decentralized learning, peers do not send model weights to the server, so the newcomer must request the latest model from an existing peer.
