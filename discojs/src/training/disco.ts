@@ -1,4 +1,5 @@
-import type { Model, ModelMetadata } from "#models/index";
+import type { BatchLogs, EpochLogs, Model, ModelMetadata } from "#models/index";
+import { GPT } from "#models/index";
 import type { DataType, DataFormat, Network } from "#types/index";
 import type { Task } from "#task/index";
 import type { Batched } from "#dataset/index";
@@ -8,7 +9,6 @@ import type { WeightsContainer } from "#weights/index";
 import { Dataset } from "#dataset/index";
 import type { Logger } from "#logging/index";
 import { ConsoleLogger } from "#logging/index";
-import type { BatchLogs, EpochLogs } from "#models/index";
 import { getAggregator } from "#aggregator/index";
 import { enumerate, split } from "#utils/async_iterator";
 import { EventEmitter } from "#utils/event_emitter";
@@ -16,7 +16,6 @@ import { EventEmitter } from "#utils/event_emitter";
 import * as clients from "#client/index";
 import { preprocess, computeStandardizationStats } from "#processing/index";
 import * as async_iterator from "#utils/async_iterator";
-import type { GoldfishLossConfig } from "#models/implementations/gpt/config";
 import type { CommunicationTransform, TrainingHook } from "#training/hooks";
 import type { RoundLogs } from "#training/trainer";
 import { Trainer } from "#training/trainer";
@@ -370,39 +369,32 @@ export class Disco<D extends DataType, N extends Network> extends EventEmitter<{
 
   #setModelDebugLabel(model: Model<D>): void {
     if (this.#debugLabel === undefined) return;
-
-    const labeledModel = model as Model<D> & {
-      setDebugLabel?: (label: string) => void;
-    };
-
-    labeledModel.setDebugLabel?.(this.#debugLabel);
+    model.setDebugLabel(this.#debugLabel);
   }
 
   #setModelTrainingOptions(model: Model<D>): void {
-    if (this.#task.dataType !== "text") return;
+    const training = this.#task.trainingInformation.training;
+    if (training === undefined) return;
 
-    const configurableModel = model as Model<D> & {
-      setGoldfishLoss?: (config: GoldfishLossConfig | undefined) => void;
-      setLearningRate?: (learningRate: number) => void;
-    };
-
-    configurableModel.setGoldfishLoss?.(
-      this.#task.trainingInformation.goldfishLoss,
-    );
-    if (this.#task.trainingInformation.goldfishLoss?.enabled === true) {
-      const { k, h, padTokenId } = this.#task.trainingInformation.goldfishLoss;
-      debug(
-        `Using Goldfish loss with k=${k}, h=${h}` +
-          (padTokenId === undefined ? "" : `, padTokenId=${padTokenId}`),
-      );
+    if (training.goldfishLoss !== undefined) {
+      if (!(model instanceof GPT)) {
+        if (training.goldfishLoss.enabled)
+          throw new Error("Goldfish loss is only supported for GPT models");
+      } else {
+        model.setGoldfishLoss(training.goldfishLoss);
+        if (training.goldfishLoss.enabled) {
+          const { k, h, padTokenId } = training.goldfishLoss;
+          debug(
+            `Using Goldfish loss with k=${k}, h=${h}` +
+              (padTokenId === undefined ? "" : `, padTokenId=${padTokenId}`),
+          );
+        }
+      }
     }
-    if (this.#task.trainingInformation.learningRate !== undefined) {
-      configurableModel.setLearningRate?.(
-        this.#task.trainingInformation.learningRate,
-      );
-      debug(
-        `Using GPT learning rate ${this.#task.trainingInformation.learningRate}`,
-      );
+
+    if (training.learningRate !== undefined) {
+      model.setLearningRate(training.learningRate);
+      debug(`Using learning rate ${training.learningRate}`);
     }
   }
 

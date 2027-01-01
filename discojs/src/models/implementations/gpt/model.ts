@@ -1,6 +1,8 @@
 import createDebug from "debug";
 import * as tf from "@tensorflow/tfjs";
 
+import type { HookContext, TrainingHook } from "#models/model";
+import { runTFJSStep, setOptimizerLearningRate } from "#models/tfjs_step";
 import type {
   GPTConfig,
   GoldfishLossConfig,
@@ -13,7 +15,6 @@ import {
   getCustomAdam,
   clipByGlobalNormObj,
 } from "#models/implementations/gpt/optimizers";
-import evaluate from "#models/implementations/gpt/evaluate";
 import { GPTArchitecture } from "#models/implementations/gpt/layers";
 
 const debug = createDebug("discojs:models:gpt:model");
@@ -31,20 +32,8 @@ function processMemory(): Record<string, number> | undefined {
 }
 
 /**
- * tfjs does not export LazyIterator and Dataset...
- */
-declare abstract class LazyIterator<T> {
-  abstract next(): Promise<IteratorResult<T>>;
-}
-
-export declare abstract class Dataset<T> {
-  abstract iterator(): Promise<LazyIterator<T>>;
-  size: number;
-}
-
-/**
- * GPTModel extends tf.LayersModel and overrides tfjs' default training loop
- *
+ * GPTModel extends `tf.LayersModel` and exposes a custom autograd step supporting
+ * Goldfish token masking, global gradient norm clipping, AdamW, and training hooks.
  */
 export class GPTModel extends tf.LayersModel {
   protected readonly config: Required<GPTConfig>;
@@ -106,163 +95,70 @@ export class GPTModel extends tf.LayersModel {
         : tf.train.adam(this.config.lr);
   }
 
+  /** Updates the learning rate in place without resetting optimizer state. */
   setLearningRate(lr: number): void {
+    if (this.optimizer === undefined)
+      throw new Error("GPTModel optimizer is not compiled");
+    setOptimizerLearningRate(this.optimizer, lr);
     this.config.lr = lr;
-    this.optimizer?.dispose();
-    this.optimizer =
-      this.config.weightDecay !== 0
-        ? getCustomAdam(this, this.config.lr, this.config.weightDecay)
-        : tf.train.adam(this.config.lr);
   }
 
-  override async fitDataset<T>(
-    dataset: Dataset<T>,
-    trainingArgs: tf.ModelFitDatasetArgs<T> & { iterationOffset?: number },
-  ): Promise<tf.History> {
-    const callbacks = trainingArgs.callbacks as tf.CustomCallbackArgs;
-    const evalDataset = trainingArgs.validationData as tf.data.Dataset<{
-      xs: tf.Tensor2D;
-      ys: tf.Tensor3D;
-    }>;
-    const iterationOffset = trainingArgs.iterationOffset ?? 0;
-    await callbacks.onTrainBegin?.();
+  /** Runs a single supervised autograd step over GPT's trainable variables. */
+  async trainStep(
+    xs: tf.Tensor2D,
+    ys: tf.Tensor3D,
+    options?: {
+      hooks?: readonly TrainingHook<"text">[];
+      hookContext?: HookContext<"text">;
+    },
+  ): Promise<{ loss: number; accuracy: number }> {
+    if (this.optimizer === undefined)
+      throw new Error("GPTModel must be compiled before training");
 
-    for (let epoch = 1; epoch <= trainingArgs.epochs; epoch++) {
-      let accuracyFraction: [number, number] = [0, 0];
-      let averageLoss = 0;
-      let iteration = 1;
+    const weightUpdateStart = performance.now();
+    const goldfishLoss = this.#goldfishLoss;
+    const goldfishMask =
+      goldfishLoss === undefined
+        ? undefined
+        : this.#buildGoldfishMask(xs, goldfishLoss);
 
-      debug(this.#debugMessage("before iterator init"));
-      const iterator = await dataset.iterator();
-      debug(this.#debugMessage("after getting iterator, before next"));
-      let next = await iterator.next();
-      debug(this.#debugMessage("after next of iterator"));
+    try {
+      const metrics = await runTFJSStep({
+        tfModel: this,
+        optimizer: this.optimizer,
+        xs,
+        ys,
+        computeDataLoss: (targets, logits) =>
+          goldfishMask === undefined || goldfishLoss === undefined
+            ? tf.losses.softmaxCrossEntropy(targets, logits)
+            : this.#goldfishLossTensor(
+                targets as tf.Tensor3D,
+                logits,
+                goldfishMask,
+                goldfishLoss,
+              ),
+        hooks: options?.hooks,
+        hookContext: options?.hookContext,
+        postProcessGradients: (grads) => clipByGlobalNormObj(grads, 1),
+      });
 
-      while (next.done !== true && iteration <= this.config.maxIter) {
-        const reportedIteration = iterationOffset + iteration;
-        let weightUpdateTime = performance.now();
-        const { xs, ys } = next.value as { xs: tf.Tensor2D; ys: tf.Tensor3D };
+      const weightUpdateTime = performance.now() - weightUpdateStart;
+      const memory = tf.memory().numBytes / 1024 / 1024 / 1024;
+      debug(this.#debugMessage("training metrics: %O"), {
+        round: options?.hookContext?.clientRound,
+        epoch: options?.hookContext?.epoch,
+        batch: options?.hookContext?.batch,
+        loss: metrics.loss,
+        memory,
+        allocated: tf.memory().numTensors,
+        processMemory: processMemory(),
+        weightUpdateTime,
+      });
 
-        // TODO include as a tensor inside the model
-        // const accTensor = tf.tidy(() => {
-        //   const logits = this.apply(xs)
-        //   if (Array.isArray(logits))
-        //     throw new Error('model outputs too many tensor')
-        //   if (logits instanceof tf.SymbolicTensor)
-        //     throw new Error('model outputs symbolic tensor')
-        //   return tf.metrics.categoricalAccuracy(ys, logits)
-        // })
-        // const accSize = accTensor.shape.reduce((l, r) => l * r, 1)
-        // const accSumTensor = accTensor.sum()
-        // const accSum = await accSumTensor.array()
-        // tf.dispose(accSumTensor)
-        // if (typeof accSum !== 'number')
-        //   throw new Error('got multiple accuracy sum')
-        // accuracyFraction = [accuracyFraction[0] + accSum, accuracyFraction[1] + accSize];
-        // tf.dispose([accTensor])
-        accuracyFraction = [Number.NaN, Number.NaN];
-
-        let preprocessingTime: number;
-        let loss: number;
-        try {
-          await callbacks.onEpochBegin?.(epoch);
-
-          preprocessingTime = performance.now();
-          await Promise.all([xs.data(), ys.data()]);
-          preprocessingTime = performance.now() - preprocessingTime;
-
-          const goldfishLoss = this.#goldfishLoss;
-          const goldfishMask =
-            goldfishLoss === undefined
-              ? undefined
-              : this.#buildGoldfishMask(xs, goldfishLoss);
-
-          let lossTensor: tf.Scalar;
-          try {
-            lossTensor = tf.tidy(() => {
-              const { grads, value: lossTensor } =
-                this.optimizer.computeGradients(() => {
-                  const logits = this.apply(xs);
-                  if (Array.isArray(logits))
-                    throw new Error("model outputs too many tensor");
-                  if (logits instanceof tf.SymbolicTensor)
-                    throw new Error("model outputs symbolic tensor");
-                  return goldfishMask === undefined ||
-                    goldfishLoss === undefined
-                    ? tf.losses.softmaxCrossEntropy(ys, logits)
-                    : this.#goldfishLossTensor(
-                        ys,
-                        logits,
-                        goldfishMask,
-                        goldfishLoss,
-                      );
-                });
-              const gradsClipped = clipByGlobalNormObj(grads, 1);
-              this.optimizer.applyGradients(gradsClipped);
-              tf.dispose(Object.values(gradsClipped));
-              return lossTensor;
-            });
-          } finally {
-            goldfishMask?.dispose();
-          }
-
-          try {
-            loss = await lossTensor.array();
-          } finally {
-            lossTensor.dispose();
-          }
-        } finally {
-          tf.dispose([xs, ys]);
-        }
-        averageLoss += loss;
-        weightUpdateTime = performance.now() - weightUpdateTime;
-
-        if (
-          evalDataset !== undefined &&
-          this.config.evaluateEvery !== undefined &&
-          // iteration % this.config.evaluateEvery == 0
-          reportedIteration % this.config.evaluateEvery == 0
-        ) {
-          const iterationLogs = await evaluate(
-            this,
-            evalDataset,
-            this.config.maxEvalBatches,
-          );
-          debug(this.#debugMessage("evaluation metrics: %O"), iterationLogs);
-        }
-        const memory = tf.memory().numBytes / 1024 / 1024 / 1024;
-        debug(this.#debugMessage("training metrics: %O"), {
-          epoch,
-          iteration: reportedIteration,
-          loss,
-          memory,
-          allocated: tf.memory().numTensors,
-          processMemory: processMemory(),
-          preprocessingTime,
-          weightUpdateTime,
-        });
-        iteration++;
-        next = await iterator.next();
-      }
-      // Memory leak: If we reached the last iteration rather than the end of the dataset, cleanup the tensors
-      if (next.done !== true && iteration > this.config.maxIter) {
-        const { xs, ys } = next.value as { xs: tf.Tensor2D; ys: tf.Tensor3D };
-        tf.dispose([xs, ys]);
-      }
-      let logs: tf.Logs = {
-        loss: averageLoss / (iteration - 1), // -1 because iteration got incremented at the end of the loop
-        acc: accuracyFraction[0] / accuracyFraction[1],
-      };
-      if (evalDataset !== undefined) {
-        logs = {
-          ...logs,
-          ...(await evaluate(this, evalDataset, this.config.maxEvalBatches)),
-        };
-      }
-      await callbacks.onEpochEnd?.(epoch, logs);
+      return metrics;
+    } finally {
+      goldfishMask?.dispose();
     }
-    await callbacks.onTrainEnd?.();
-    return new tf.History();
   }
 
   #goldfishLossTensor(
