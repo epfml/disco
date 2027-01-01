@@ -1,10 +1,6 @@
 # isomorphic-wrtc
 
-Allow to load a different WebRTC implementation depending on the platform.
+Import `wrtc` from `@epfml/isomorphic-wrtc` to use `RTCPeerConnection`, `RTCSessionDescription` and `RTCIceCandidate` for data channels.
 
-- on node, load @roamhq/wrtc, a C++ plugin
-- in browser, simply exposes the available WebRTC implementation
-
-It allows to simply `import wrct from 'isomorphic-wrtc'` and get the same coding experience.
-
-It is also augmented with types.
+- Node.js uses [`@webrtc-node/webrtc`](https://github.com/webrtc-node/webrtc). Install this peer dependency alongside the adapter on Node.js 20 or newer. If you configure a TURN relay, it must support UDP.
+- Browsers use their built-in WebRTC implementation.

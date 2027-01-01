@@ -94,6 +94,28 @@ describe("peer", { timeout: 20_000 }, () => {
     assert.deepStrictEqual(receiveds.toArray(), messages.toArray());
   });
 
+  it("resumes a large Node transfer on bufferedamountlow without polling", async () => {
+    const channel = peer1["channel"];
+    assert.isDefined(channel);
+    assert.isAbove(channel.bufferedAmountLowThreshold, 0);
+    let resumed = false;
+    channel.addEventListener("bufferedamountlow", () => {
+      resumed = true;
+    });
+
+    // Exceed the send queue's high-water mark so one flush cannot send everything.
+    const message = Buffer.alloc(4 * 1024 * 1024, 42);
+    const received = new Promise<Uint8Array>((resolve) => {
+      peer2.on("data", resolve);
+    });
+    peer1.send(message);
+    assert.isUndefined(peer1["flushTimer"]);
+
+    const data = await raceWithPeerFailure(received);
+    assert.isTrue(resumed);
+    assert.strictEqual(Buffer.compare(data, message), 0);
+  });
+
   it("drains once the other peer received the message", async () => {
     // big enough to be split into chunks and still in transit
     // after leaving the data channel's buffer
