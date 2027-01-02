@@ -17,6 +17,6 @@
     "get-browser-rtc": "1.1.0"
   },
   "peerDependencies": {
-    "@webrtc-node/webrtc": "^1.1.0"
+    "@webrtc-node/webrtc": "^1.1.3"
   }
 }
