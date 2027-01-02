@@ -286,6 +286,9 @@ export class WebSocketServer
   }
 
   disconnect(): Promise<void> {
+    // A final ICE candidate can arrive during the close handshake, after
+    // the decentralized client has already shut down its peer pool.
+    this.socket.onmessage = null;
     // the server may have closed the connection already, such as when it
     // crashes the client
     if (this.socket.readyState === WebSocket.CLOSED) return Promise.resolve();

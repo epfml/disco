@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as msgpack from "@msgpack/msgpack";
 
 import type { EventConnection } from "#client/event_connection";
@@ -17,6 +25,10 @@ import { EventEmitter } from "#utils/event_emitter";
 const { sockets, FakeWebSocket } = vi.hoisted(() => {
   const sockets: FakeWebSocket[] = [];
   class FakeWebSocket {
+    static readonly CLOSED = WebSocket.CLOSED;
+    readyState = WebSocket.OPEN;
+    close = vi.fn();
+    onclose?: () => void;
     binaryType = "";
     onmessage?: (event: { data: unknown }) => void;
     onopen?: () => void;
@@ -83,15 +95,42 @@ describe("incoming message validation", () => {
     expect(received).toHaveBeenCalledExactlyOnceWith(message);
   });
 
-  it("ignores malformed server messages and still delivers the next valid message", async () => {
+  async function connectServer() {
     const connecting = WebSocketServer.connect(
       new URL("ws://localhost"),
       decentralizedMessages.isMessageFromServer,
       () => true,
     );
-    const socket = sockets.at(-1)!;
+    const socket = sockets.at(-1);
+    assert.isDefined(socket);
     socket.onopen?.();
     const server = await connecting;
+    return { socket, server };
+  }
+
+  it("stops forwarding peer signals while the WebSocket is closing", async () => {
+    const { socket, server } = await connectServer();
+    const received = vi.fn();
+    server.on(MType.SignalForPeer, received);
+    const data = Uint8Array.from(
+      msgpack.encode({
+        type: MType.SignalForPeer,
+        peer: "remote",
+        signal: { type: "candidate", candidate: { candidate: "" } },
+      }),
+    ).buffer;
+    socket.onmessage?.({ data });
+    expect(received).toHaveBeenCalledOnce();
+
+    const closing = server.disconnect();
+    socket.onmessage?.({ data });
+    socket.onclose?.();
+    await closing;
+    expect(received).toHaveBeenCalledOnce();
+  });
+
+  it("ignores malformed server messages and still delivers the next valid message", async () => {
+    const { socket, server } = await connectServer();
     const received = vi.fn();
     server.on(MType.EnoughParticipants, received);
 

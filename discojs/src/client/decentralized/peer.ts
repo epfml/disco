@@ -144,7 +144,7 @@ export class Peer extends EventEmitter<PeerEvents> implements PeerTransport {
     }
     this.channel = channel;
     this.channel.binaryType = "arraybuffer";
-    // @roamhq/wrtc needs polling because it does not implement low-buffer events.
+    // Fall back to polling for channels without low-buffer events.
     this.useBufferPolling = !("bufferedAmountLowThreshold" in channel);
     if (!this.useBufferPolling) {
       this.channel.bufferedAmountLowThreshold = LOW_WATER_MARK;
